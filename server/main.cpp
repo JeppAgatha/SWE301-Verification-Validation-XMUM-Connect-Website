@@ -13,7 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
 
-#include <array>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -22,7 +22,7 @@
 #include <mutex>
 #include <optional>
 #include <random>
-#include <sstream>
+#include <stdexcept>
 #include <string>
 
 using json = nlohmann::json;
