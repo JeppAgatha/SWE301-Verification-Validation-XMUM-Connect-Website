@@ -1,17 +1,25 @@
 // XMUM Connect backend. Implements docs/api.md.
 //
-// Dependencies (see README.md for how to get them):
+//   - MySQL Connector/C++ (mysqlx/xdevapi.h) MySQL database
 //   - cpp-httplib  (third_party/httplib.h)          HTTP server
 //   - nlohmann/json (third_party/nlohmann/json.hpp) JSON
 //   - SQLite3      (sqlite3.h + libsqlite3)         database
 //
-// Build:  g++ -std=c++17 -O2 -Ithird_party server/main.cpp -o server/xmum-connect -lsqlite3 -lpthread
-//         (on Windows/MinGW add: -lws2_32)
+// Build (macOS with Homebrew MySQL Connector/C++):
+//   g++ -std=c++17 -O2 -Ithird_party \
+//     -I"$(brew --prefix mysql-connector-c++)/include" \
+//     server/main.cpp -o server/xmum-connect \
+//     -L"$(brew --prefix mysql-connector-c++)/lib" \
+//     -lmysqlcppconnx -lpthread \
+//     -Wl,-rpath,"$(brew --prefix mysql-connector-c++)/lib"
 // Run from the project root:  ./server/xmum-connect   -> http://localhost:8080
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
-#include <sqlite3.h>
+#include <mysqlx/xdevapi.h>
+#include <cstdlib>
+#include <memory>
+#include <vector>
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +35,10 @@
 
 using json = nlohmann::json;
 
-static const char* DB_PATH = "xmum-connect.db";
+static const char* DB_HOST = "127.0.0.1";
+static const unsigned int DB_PORT = 33060;
+static const char* DB_NAME = "xmum_connect";
+static const char* DB_USER = "xmum_app";
 static const char* PUBLIC_DIR = "./public";
 static const char* UPLOAD_DIR = "./public/uploads";
 static const size_t MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -94,33 +105,87 @@ std::string hex(const std::string& input) {
 // ===========================================================================
 // Database helpers
 // ===========================================================================
-static sqlite3* db = nullptr;
-static std::mutex dbMutex;  // httplib is multi-threaded; serialise DB access
 
-// RAII wrapper for a prepared statement.
+static std::unique_ptr<mysqlx::Session> db = nullptr;
+
+static std::mutex dbMutex;
+
+// Wrapper for executing parameterised MySQL SQL statements.
 struct Stmt {
-    sqlite3_stmt* s = nullptr;
-    Stmt(const char* sql) {
-        if (sqlite3_prepare_v2(db, sql, -1, &s, nullptr) != SQLITE_OK)
-            throw std::runtime_error(sqlite3_errmsg(db));
+    std::string sql;
+    std::vector<mysqlx::Value> params;
+    mysqlx::SqlResult result;
+    mysqlx::Row row;
+    bool executed = false;
+
+    Stmt(const char* query) : sql(query) {}
+
+    Stmt& bind(int, const std::string& value) {
+        params.emplace_back(value);
+        return *this;
     }
-    ~Stmt() { sqlite3_finalize(s); }
-    Stmt& bind(int i, const std::string& v) { sqlite3_bind_text(s, i, v.c_str(), -1, SQLITE_TRANSIENT); return *this; }
-    Stmt& bind(int i, long long v) { sqlite3_bind_int64(s, i, v); return *this; }
-    Stmt& bindNull(int i) { sqlite3_bind_null(s, i); return *this; }
+
+    Stmt& bind(int, long long value) {
+        params.emplace_back(static_cast<int64_t>(value));
+        return *this;
+    }
+
+    Stmt& bindNull(int) {
+        params.emplace_back(nullptr);
+        return *this;
+    }
+
     bool step() {
-        int rc = sqlite3_step(s);
-        if (rc == SQLITE_ROW) return true;
-        if (rc == SQLITE_DONE) return false;
-        throw std::runtime_error(sqlite3_errmsg(db));
+        if (!executed) {
+            auto statement = db->sql(sql);
+
+            switch (params.size()) {
+                case 0:
+                    result = statement.execute();
+                    break;
+                case 1:
+                    result = statement.bind(params[0]).execute();
+                    break;
+                case 2:
+                    result = statement.bind(params[0], params[1]).execute();
+                    break;
+                case 3:
+                    result = statement.bind(
+                        params[0], params[1], params[2]
+                    ).execute();
+                    break;
+                default:
+                    throw std::runtime_error(
+                        "Unsupported number of SQL parameters"
+                    );
+            }
+
+            executed = true;
+        }
+
+        if (!result.hasData()) return false;
+
+        row = result.fetchOne();
+        return static_cast<bool>(row);
     }
-    long long colInt(int i) { return sqlite3_column_int64(s, i); }
+
+    long long colInt(int i) {
+        return row[i].get<int64_t>();
+    }
+
     std::string colText(int i) {
-        auto p = sqlite3_column_text(s, i);
-        return p ? reinterpret_cast<const char*>(p) : "";
+        return row[i].get<std::string>();
     }
-    bool colNull(int i) { return sqlite3_column_type(s, i) == SQLITE_NULL; }
+
+    bool colNull(int i) {
+        return row[i].isNull();
+    }
+
+    uint64_t lastInsertId() {
+        return result.getAutoIncrementValue();
+    }
 };
+
 
 struct User { long long id; std::string username, displayName; };
 
@@ -130,8 +195,10 @@ json userJson(const User& u) {
 
 // Columns: p.id, p.content, p.image_url, created_at(ISO), u.id, u.username, u.display_name
 static const char* POST_SELECT =
-    "SELECT p.id, p.content, p.image_url, strftime('%Y-%m-%dT%H:%M:%SZ', p.created_at), "
-    "u.id, u.username, u.display_name FROM posts p JOIN users u ON u.id = p.user_id ";
+    "SELECT p.id, p.content, p.image_url, "
+    "DATE_FORMAT(p.created_at, '%Y-%m-%dT%H:%i:%sZ'), "
+    "u.id, u.username, u.display_name "
+    "FROM posts p JOIN users u ON u.id = p.user_id ";
 
 json postJson(Stmt& st) {
     return {
@@ -165,7 +232,7 @@ std::optional<User> currentUser(const httplib::Request& req) {
     std::string token = bearerToken(req);
     if (token.empty()) return std::nullopt;
     Stmt st("SELECT u.id, u.username, u.display_name FROM sessions s JOIN users u ON u.id = s.user_id "
-            "WHERE s.token = ? AND s.expires_at > datetime('now')");
+            "WHERE s.token = ? AND s.expires_at > UTC_TIMESTAMP()");
     st.bind(1, token);
     if (!st.step()) return std::nullopt;
     return User{st.colInt(0), st.colText(1), st.colText(2)};
@@ -199,8 +266,8 @@ void handleLogin(const httplib::Request& req, httplib::Response& res) {
 
     User user{st.colInt(0), st.colText(1), st.colText(2)};
     std::string token = randomHex(16);
-    Stmt ins("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, datetime('now', '+7 days'))");
-    ins.bind(1, token).bind(2, user.id).step();
+        Stmt ins("INSERT INTO sessions (token, user_id, expires_at) "
+                 "VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY))");    ins.bind(1, token).bind(2, user.id).step();
 
     sendJson(res, 200, {{"token", token}, {"user", userJson(user)}});
 }
@@ -287,8 +354,7 @@ void handleCreatePost(const httplib::Request& req, httplib::Response& res) {
 
     std::string sql = std::string(POST_SELECT) + "WHERE p.id = ?";
     Stmt st(sql.c_str());
-    st.bind(1, static_cast<long long>(sqlite3_last_insert_rowid(db)));
-    st.step();
+    st.bind(1, static_cast<long long>(ins.lastInsertId()));    st.step();
     sendJson(res, 201, postJson(st));
 }
 
@@ -312,11 +378,30 @@ void handleDeletePost(const httplib::Request& req, httplib::Response& res) {
 // main
 // ===========================================================================
 int main() {
-    if (sqlite3_open(DB_PATH, &db) != SQLITE_OK) {
-        std::cerr << "Cannot open database " << DB_PATH << ": " << sqlite3_errmsg(db) << "\n";
+    const char* dbPassword = std::getenv("XMUM_DB_PASSWORD");
+
+    if (dbPassword == nullptr || *dbPassword == '\0') {
+        std::cerr << "XMUM_DB_PASSWORD environment variable is not set.\n";
         return 1;
     }
-    sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
+
+    try {
+        db = std::make_unique<mysqlx::Session>(
+            DB_HOST,
+            DB_PORT,
+            DB_USER,
+            dbPassword,
+            DB_NAME
+        );
+
+        db->sql("SELECT 1").execute();
+
+        std::cout << "Connected to MySQL database: " << DB_NAME << "\n";
+    }
+    catch (const std::exception& e) {
+        std::cerr << "Cannot connect to MySQL: " << e.what() << "\n";
+        return 1;
+    }
 
     httplib::Server svr;
     svr.set_payload_max_length(MAX_IMAGE_BYTES + 64 * 1024);
@@ -351,5 +436,5 @@ int main() {
 
     std::cout << "XMUM Connect running at http://localhost:" << PORT << "\n";
     svr.listen("0.0.0.0", PORT);
-    sqlite3_close(db);
+    return 0;
 }

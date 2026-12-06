@@ -1,0 +1,355 @@
+// XMUM Connect backend. Implements docs/api.md.
+//
+// Dependencies (see README.md for how to get them):
+//   - cpp-httplib  (third_party/httplib.h)          HTTP server
+//   - nlohmann/json (third_party/nlohmann/json.hpp) JSON
+//   - SQLite3      (sqlite3.h + libsqlite3)         database
+//
+// Build:  g++ -std=c++17 -O2 -Ithird_party server/main.cpp -o server/xmum-connect -lsqlite3 -lpthread
+//         (on Windows/MinGW add: -lws2_32)
+// Run from the project root:  ./server/xmum-connect   -> http://localhost:8080
+
+#include <httplib.h>
+#include <nlohmann/json.hpp>
+#include <sqlite3.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <mutex>
+#include <optional>
+#include <random>
+#include <stdexcept>
+#include <string>
+
+using json = nlohmann::json;
+
+static const char* DB_PATH = "xmum-connect.db";
+static const char* PUBLIC_DIR = "./public";
+static const char* UPLOAD_DIR = "./public/uploads";
+static const size_t MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+static const int PORT = 8080;
+
+// ===========================================================================
+// SHA-256 (self-contained, used for password hashes).
+// NOTE: plain SHA-256 is fine for coursework demo data; a real deployment
+// should use a salted, slow hash such as bcrypt or argon2.
+// ===========================================================================
+namespace sha256 {
+static const uint32_t K[64] = {
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
+
+inline uint32_t rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+
+std::string hex(const std::string& input) {
+    uint32_t h[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+                     0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+    std::string msg = input;
+    uint64_t bitLen = static_cast<uint64_t>(input.size()) * 8;
+    msg += static_cast<char>(0x80);
+    while (msg.size() % 64 != 56) msg += '\0';
+    for (int i = 7; i >= 0; --i) msg += static_cast<char>((bitLen >> (i * 8)) & 0xff);
+
+    for (size_t chunk = 0; chunk < msg.size(); chunk += 64) {
+        uint32_t w[64];
+        for (int i = 0; i < 16; ++i) {
+            w[i] = (uint32_t(uint8_t(msg[chunk + i * 4])) << 24) |
+                   (uint32_t(uint8_t(msg[chunk + i * 4 + 1])) << 16) |
+                   (uint32_t(uint8_t(msg[chunk + i * 4 + 2])) << 8) |
+                   uint32_t(uint8_t(msg[chunk + i * 4 + 3]));
+        }
+        for (int i = 16; i < 64; ++i) {
+            uint32_t s0 = rotr(w[i-15], 7) ^ rotr(w[i-15], 18) ^ (w[i-15] >> 3);
+            uint32_t s1 = rotr(w[i-2], 17) ^ rotr(w[i-2], 19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16] + s0 + w[i-7] + s1;
+        }
+        uint32_t a=h[0], b=h[1], c=h[2], d=h[3], e=h[4], f=h[5], g=h[6], hh=h[7];
+        for (int i = 0; i < 64; ++i) {
+            uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            uint32_t ch = (e & f) ^ (~e & g);
+            uint32_t t1 = hh + S1 + ch + K[i] + w[i];
+            uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t t2 = S0 + maj;
+            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=hh;
+    }
+    char out[65];
+    for (int i = 0; i < 8; ++i) std::snprintf(out + i * 8, 9, "%08x", h[i]);
+    return std::string(out, 64);
+}
+}  // namespace sha256
+
+// ===========================================================================
+// Database helpers
+// ===========================================================================
+static sqlite3* db = nullptr;
+static std::mutex dbMutex;  // httplib is multi-threaded; serialise DB access
+
+// RAII wrapper for a prepared statement.
+struct Stmt {
+    sqlite3_stmt* s = nullptr;
+    Stmt(const char* sql) {
+        if (sqlite3_prepare_v2(db, sql, -1, &s, nullptr) != SQLITE_OK)
+            throw std::runtime_error(sqlite3_errmsg(db));
+    }
+    ~Stmt() { sqlite3_finalize(s); }
+    Stmt& bind(int i, const std::string& v) { sqlite3_bind_text(s, i, v.c_str(), -1, SQLITE_TRANSIENT); return *this; }
+    Stmt& bind(int i, long long v) { sqlite3_bind_int64(s, i, v); return *this; }
+    Stmt& bindNull(int i) { sqlite3_bind_null(s, i); return *this; }
+    bool step() {
+        int rc = sqlite3_step(s);
+        if (rc == SQLITE_ROW) return true;
+        if (rc == SQLITE_DONE) return false;
+        throw std::runtime_error(sqlite3_errmsg(db));
+    }
+    long long colInt(int i) { return sqlite3_column_int64(s, i); }
+    std::string colText(int i) {
+        auto p = sqlite3_column_text(s, i);
+        return p ? reinterpret_cast<const char*>(p) : "";
+    }
+    bool colNull(int i) { return sqlite3_column_type(s, i) == SQLITE_NULL; }
+};
+
+struct User { long long id; std::string username, displayName; };
+
+json userJson(const User& u) {
+    return {{"id", u.id}, {"username", u.username}, {"display_name", u.displayName}};
+}
+
+// Columns: p.id, p.content, p.image_url, created_at(ISO), u.id, u.username, u.display_name
+static const char* POST_SELECT =
+    "SELECT p.id, p.content, p.image_url, strftime('%Y-%m-%dT%H:%M:%SZ', p.created_at), "
+    "u.id, u.username, u.display_name FROM posts p JOIN users u ON u.id = p.user_id ";
+
+json postJson(Stmt& st) {
+    return {
+        {"id", st.colInt(0)},
+        {"content", st.colText(1)},
+        {"image_url", st.colNull(2) ? json(nullptr) : json(st.colText(2))},
+        {"created_at", st.colText(3)},
+        {"author", userJson({st.colInt(4), st.colText(5), st.colText(6)})},
+    };
+}
+
+// ===========================================================================
+// HTTP helpers
+// ===========================================================================
+void sendJson(httplib::Response& res, int status, const json& body) {
+    res.status = status;
+    res.set_content(body.dump(), "application/json");
+}
+void sendError(httplib::Response& res, int status, const std::string& msg) {
+    sendJson(res, status, {{"error", msg}});
+}
+
+std::string bearerToken(const httplib::Request& req) {
+    const std::string h = req.get_header_value("Authorization");
+    const std::string prefix = "Bearer ";
+    return h.rfind(prefix, 0) == 0 ? h.substr(prefix.size()) : "";
+}
+
+// Caller must hold dbMutex.
+std::optional<User> currentUser(const httplib::Request& req) {
+    std::string token = bearerToken(req);
+    if (token.empty()) return std::nullopt;
+    Stmt st("SELECT u.id, u.username, u.display_name FROM sessions s JOIN users u ON u.id = s.user_id "
+            "WHERE s.token = ? AND s.expires_at > datetime('now')");
+    st.bind(1, token);
+    if (!st.step()) return std::nullopt;
+    return User{st.colInt(0), st.colText(1), st.colText(2)};
+}
+
+std::string randomHex(size_t bytes) {
+    static thread_local std::random_device rd;
+    std::string out;
+    char buf[3];
+    for (size_t i = 0; i < bytes; ++i) {
+        std::snprintf(buf, sizeof buf, "%02x", static_cast<unsigned>(rd() & 0xff));
+        out += buf;
+    }
+    return out;
+}
+
+// ===========================================================================
+// Route handlers
+// ===========================================================================
+void handleLogin(const httplib::Request& req, httplib::Response& res) {
+    json body = json::parse(req.body, nullptr, false);
+    if (body.is_discarded() || !body.contains("username") || !body.contains("password") ||
+        !body["username"].is_string() || !body["password"].is_string())
+        return sendError(res, 400, "Username and password are required");
+
+    std::lock_guard<std::mutex> lock(dbMutex);
+    Stmt st("SELECT id, username, display_name, password_hash FROM users WHERE username = ?");
+    st.bind(1, body["username"].get<std::string>());
+    if (!st.step() || st.colText(3) != sha256::hex(body["password"].get<std::string>()))
+        return sendError(res, 401, "Wrong username or password");
+
+    User user{st.colInt(0), st.colText(1), st.colText(2)};
+    std::string token = randomHex(16);
+    Stmt ins("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, datetime('now', '+7 days'))");
+    ins.bind(1, token).bind(2, user.id).step();
+
+    sendJson(res, 200, {{"token", token}, {"user", userJson(user)}});
+}
+
+void handleLogout(const httplib::Request& req, httplib::Response& res) {
+    std::lock_guard<std::mutex> lock(dbMutex);
+    Stmt st("DELETE FROM sessions WHERE token = ?");
+    st.bind(1, bearerToken(req)).step();
+    res.status = 204;
+}
+
+void handleMe(const httplib::Request& req, httplib::Response& res) {
+    std::lock_guard<std::mutex> lock(dbMutex);
+    auto user = currentUser(req);
+    if (!user) return sendError(res, 401, "Not logged in");
+    sendJson(res, 200, userJson(*user));
+}
+
+void handleListPosts(const httplib::Request& req, httplib::Response& res) {
+    long long limit = 20;
+    if (req.has_param("limit")) {
+        try { limit = std::stoll(req.get_param_value("limit")); } catch (...) {}
+    }
+    limit = std::max(1LL, std::min(limit, 100LL));
+
+    long long before = 0;
+    if (req.has_param("before")) {
+        try { before = std::stoll(req.get_param_value("before")); } catch (...) {}
+    }
+
+    std::lock_guard<std::mutex> lock(dbMutex);
+    std::string sql = std::string(POST_SELECT) +
+                      (before > 0 ? "WHERE p.id < ? " : "") + "ORDER BY p.id DESC LIMIT ?";
+    Stmt st(sql.c_str());
+    int i = 1;
+    if (before > 0) st.bind(i++, before);
+    st.bind(i, limit);
+
+    json posts = json::array();
+    while (st.step()) posts.push_back(postJson(st));
+    sendJson(res, 200, {{"posts", posts}});
+}
+
+void handleCreatePost(const httplib::Request& req, httplib::Response& res) {
+    if (!req.is_multipart_form_data()) return sendError(res, 400, "Expected multipart/form-data");
+
+    std::string content = req.has_file("content") ? req.get_file_value("content").content : "";
+    // trim whitespace
+    auto first = content.find_first_not_of(" \t\r\n");
+    auto last = content.find_last_not_of(" \t\r\n");
+    content = first == std::string::npos ? "" : content.substr(first, last - first + 1);
+    // Count UTF-8 characters, not bytes
+    size_t chars = 0;
+    for (unsigned char c : content) if ((c & 0xC0) != 0x80) ++chars;
+    if (chars < 1 || chars > 1000) return sendError(res, 400, "Post must be 1-1000 characters");
+
+    std::string imageUrl;
+    if (req.has_file("image") && !req.get_file_value("image").filename.empty()) {
+        const auto& img = req.get_file_value("image");
+        std::string ext;
+        if (img.content_type == "image/jpeg") ext = ".jpg";
+        else if (img.content_type == "image/png") ext = ".png";
+        else if (img.content_type == "image/gif") ext = ".gif";
+        else return sendError(res, 400, "Image must be JPEG, PNG or GIF");
+        if (img.content.size() > MAX_IMAGE_BYTES) return sendError(res, 413, "Image must be 5 MB or smaller");
+
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::system_clock::now().time_since_epoch()).count();
+        std::string name = std::to_string(now) + "-" + randomHex(4) + ext;
+        std::ofstream out(std::string(UPLOAD_DIR) + "/" + name, std::ios::binary);
+        if (!out) return sendError(res, 500, "Could not save image");
+        out.write(img.content.data(), static_cast<std::streamsize>(img.content.size()));
+        imageUrl = "/uploads/" + name;
+    }
+
+    std::lock_guard<std::mutex> lock(dbMutex);
+    auto user = currentUser(req);
+    if (!user) return sendError(res, 401, "Not logged in");
+
+    Stmt ins("INSERT INTO posts (user_id, content, image_url) VALUES (?, ?, ?)");
+    ins.bind(1, user->id).bind(2, content);
+    if (imageUrl.empty()) ins.bindNull(3); else ins.bind(3, imageUrl);
+    ins.step();
+
+    std::string sql = std::string(POST_SELECT) + "WHERE p.id = ?";
+    Stmt st(sql.c_str());
+    st.bind(1, static_cast<long long>(sqlite3_last_insert_rowid(db)));
+    st.step();
+    sendJson(res, 201, postJson(st));
+}
+
+void handleDeletePost(const httplib::Request& req, httplib::Response& res) {
+    long long id = std::stoll(req.matches[1]);
+    std::lock_guard<std::mutex> lock(dbMutex);
+    auto user = currentUser(req);
+    if (!user) return sendError(res, 401, "Not logged in");
+
+    Stmt st("SELECT user_id FROM posts WHERE id = ?");
+    st.bind(1, id);
+    if (!st.step()) return sendError(res, 404, "Post not found");
+    if (st.colInt(0) != user->id) return sendError(res, 403, "You can only delete your own posts");
+
+    Stmt del("DELETE FROM posts WHERE id = ?");
+    del.bind(1, id).step();
+    res.status = 204;
+}
+
+// ===========================================================================
+// main
+// ===========================================================================
+int main() {
+    if (sqlite3_open(DB_PATH, &db) != SQLITE_OK) {
+        std::cerr << "Cannot open database " << DB_PATH << ": " << sqlite3_errmsg(db) << "\n";
+        return 1;
+    }
+    sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
+
+    httplib::Server svr;
+    svr.set_payload_max_length(MAX_IMAGE_BYTES + 64 * 1024);
+
+    svr.Post("/api/login", handleLogin);
+    svr.Post("/api/logout", handleLogout);
+    svr.Get("/api/me", handleMe);
+    svr.Get("/api/posts", handleListPosts);
+    svr.Post("/api/posts", handleCreatePost);
+    svr.Delete(R"(/api/posts/(\d+))", handleDeletePost);
+
+    // Unknown /api routes -> JSON 404 (static files handle the rest)
+    svr.set_error_handler([](const httplib::Request& req, httplib::Response& res) {
+        if (req.path.rfind("/api/", 0) == 0 && res.body.empty())
+            sendError(res, res.status, res.status == 404 ? "Not found" : "Request failed");
+    });
+    // Any uncaught exception (e.g. DB error) -> JSON 500
+    svr.set_exception_handler([](const httplib::Request&, httplib::Response& res, std::exception_ptr ep) {
+        try { std::rethrow_exception(ep); }
+        catch (const std::exception& e) { std::cerr << "Error: " << e.what() << "\n"; }
+        catch (...) {}
+        sendError(res, 500, "Server error");
+    });
+    svr.set_logger([](const httplib::Request& req, const httplib::Response& res) {
+        std::cout << req.method << " " << req.path << " -> " << res.status << "\n";
+    });
+
+    if (!svr.set_mount_point("/", PUBLIC_DIR)) {
+        std::cerr << "Cannot find " << PUBLIC_DIR << " - run the server from the project root.\n";
+        return 1;
+    }
+
+    std::cout << "XMUM Connect running at http://localhost:" << PORT << "\n";
+    svr.listen("0.0.0.0", PORT);
+    sqlite3_close(db);
+}
