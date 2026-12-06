@@ -1,0 +1,29 @@
+# Build output
+build/
+*.o
+*.obj
+*.exe
+server/xmum-connect
+
+# Local database
+*.db
+*.sqlite3
+
+# User uploads (keep the folder, not the files)
+public/uploads/*
+!public/uploads/.gitkeep
+
+# Dependencies / tooling
+node_modules/
+third_party/
+.vscode/
+.idea/
+
+# Test output
+tests/jmeter/results/
+*.jtl
+tests/selenium/screenshots/
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XMUM Connect</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="/" class="brand">XMUM Connect</a>
+    <nav id="nav">
+      <span id="whoami"></span>
+      <a href="/login.html" id="login-link">Log in</a>
+      <button type="button" id="logout-btn" class="link-btn" hidden>Log out</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <form id="post-form" class="card" hidden>
+      <label for="post-content" class="sr-only">What's happening on campus?</label>
+      <textarea id="post-content" name="content" maxlength="1000" rows="3"
+                placeholder="What's happening on campus?" required></textarea>
+      <div class="form-row">
+        <label class="file-label">
+          📷 Photo
+          <input type="file" id="post-image" name="image" accept="image/jpeg,image/png,image/gif">
+        </label>
+        <span id="char-count" class="muted">0 / 1000</span>
+        <button type="submit" id="post-submit">Post</button>
+      </div>
+      <img id="image-preview" class="preview" alt="Selected image preview" hidden>
+      <p id="post-error" class="error" role="alert" hidden></p>
+    </form>
+
+    <p id="login-prompt" class="card muted" hidden>
+      <a href="/login.html">Log in</a> to share a post.
+    </p>
+
+    <section id="feed" aria-live="polite"></section>
+    <button type="button" id="load-more" hidden>Load more</button>
+    <p id="feed-status" class="muted"></p>
+  </main>
+
+  <script type="module" src="/js/feed.js"></script>
+</body>
+</html>
