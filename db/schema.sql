@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(100) NOT NULL UNIQUE,
     display_name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
     password_hash CHAR(64) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -47,12 +48,11 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- password_hash is the SHA-256 hex digest; replace with a salted hash
 -- (bcrypt/argon2) before any real deployment.
 INSERT IGNORE INTO users
-    (username, display_name, password_hash)
+    (username, display_name, email, password_hash)
 VALUES
-    ('alice', 'Alice Tan',
+    ('alice', 'Alice Tan', 'alice@example.com',
      'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f'),
-
-    ('bob', 'Bob Lim',
+    ('bob', 'Bob Lim', 'bob@example.com',
      'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f');
 
 

@@ -32,6 +32,8 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <cctype>
+#include <regex>
 
 using json = nlohmann::json;
 
@@ -154,6 +156,11 @@ struct Stmt {
                         params[0], params[1], params[2]
                     ).execute();
                     break;
+                case 4:
+                    result = statement.bind(
+                        params[0], params[1], params[2], params[3]
+                    ).execute();
+                    break;
                 default:
                     throw std::runtime_error(
                         "Unsupported number of SQL parameters"
@@ -250,8 +257,150 @@ std::string randomHex(size_t bytes) {
 }
 
 // ===========================================================================
+// Registration validation
+// ===========================================================================
+
+bool validUsername(const std::string& username) {
+    static const std::regex pattern(R"(^[A-Za-z0-9]{3,30}$)");
+    return std::regex_match(username, pattern);
+}
+
+std::string toLowerCase(const std::string& value) {
+    std::string result = value;
+
+    std::transform(result.begin(), result.end(), result.begin(),
+        [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+
+    return result;
+}
+
+bool validDisplayName(const std::string& name) {
+    return !name.empty() && name.length() <= 100;
+}
+
+bool validEmail(const std::string& email) {
+    static const std::regex pattern(
+        R"(^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$)"
+    );
+
+    return std::regex_match(email, pattern);
+}
+
+bool validPassword(const std::string& password) {
+    if (password.length() < 8) return false;
+
+    bool hasNumber = false;
+    bool hasSpecial = false;
+
+    for (unsigned char c : password) {
+        if (std::isdigit(c)) {
+            hasNumber = true;
+        }
+
+        if (!std::isalnum(c) && !std::isspace(c)) {
+            hasSpecial = true;
+        }
+    }
+
+    return hasNumber && hasSpecial;
+}
+
+// ===========================================================================
 // Route handlers
 // ===========================================================================
+void handleRegister(const httplib::Request& req, httplib::Response& res) {
+
+    json body = json::parse(req.body, nullptr, false);
+
+    if (body.is_discarded() ||
+        !body.is_object() ||
+        !body.contains("username") ||
+        !body.contains("display_name") ||
+        !body.contains("email") ||
+        !body.contains("password") ||
+        !body.contains("confirm_password") ||
+        !body["username"].is_string() ||
+        !body["display_name"].is_string() ||
+        !body["email"].is_string() ||
+        !body["password"].is_string() ||
+        !body["confirm_password"].is_string()) {
+
+        return sendError(res, 400, "All registration fields are required");
+    }
+
+    std::string username = body["username"].get<std::string>();
+    std::string displayName = body["display_name"].get<std::string>();
+    std::string email = body["email"].get<std::string>();
+    std::string password = body["password"].get<std::string>();
+    std::string confirmPassword = body["confirm_password"].get<std::string>();
+
+
+    if (!validUsername(username))
+        return sendError(res, 400,
+            "Username must be 3-30 characters and contain only letters and numbers");
+
+    if (!validDisplayName(displayName))
+        return sendError(res, 400, "Display name is required and must not exceed 100 characters");
+
+    if (!validEmail(email))
+        return sendError(res, 400, "Please enter a valid email address");
+
+    if (!validPassword(password))
+        return sendError(res, 400, "Password must contain at least 8 characters, 1 number and 1 special character");
+
+    if (password != confirmPassword)
+        return sendError(res, 400, "Passwords do not match");
+
+    std::lock_guard<std::mutex> lock(dbMutex);
+
+    // Check whether the username or email already exists.
+    Stmt check(
+        "SELECT username, email FROM users "
+        "WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)"
+    );
+
+    check.bind(1, username).bind(2, email);
+
+    if (check.step()) {
+        if (toLowerCase(check.colText(0)) == toLowerCase(username))
+            return sendError(res, 409, "Username is already taken");
+
+        if (check.colText(1) == email)
+            return sendError(res, 409, "Email is already registered");
+
+        return sendError(res, 409, "Username or email is already registered");
+    }
+
+    // Hash the password before storing it.
+    std::string passwordHash = sha256::hex(password);
+
+    // Insert the new account into MySQL.
+    Stmt ins(
+        "INSERT INTO users "
+        "(username, display_name, email, password_hash) "
+        "VALUES (?, ?, ?, ?)"
+    );
+
+    ins.bind(1, username)
+       .bind(2, displayName)
+       .bind(3, email)
+       .bind(4, passwordHash)
+       .step();
+
+    User user{
+        static_cast<long long>(ins.lastInsertId()),
+        username,
+        displayName
+    };
+
+    sendJson(res, 201, {
+        {"message", "Registration successful"},
+        {"user", userJson(user)}
+    });
+}
+
 void handleLogin(const httplib::Request& req, httplib::Response& res) {
     json body = json::parse(req.body, nullptr, false);
     if (body.is_discarded() || !body.contains("username") || !body.contains("password") ||
@@ -406,6 +555,7 @@ int main() {
     httplib::Server svr;
     svr.set_payload_max_length(MAX_IMAGE_BYTES + 64 * 1024);
 
+    svr.Post("/api/register", handleRegister);
     svr.Post("/api/login", handleLogin);
     svr.Post("/api/logout", handleLogout);
     svr.Get("/api/me", handleMe);
