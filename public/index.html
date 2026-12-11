@@ -2,46 +2,115 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>XMUM Connect</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body>
-  <header class="topbar">
-    <a href="/" class="brand">XMUM Connect</a>
-    <nav id="nav">
-      <span id="whoami"></span>
-      <a href="/login.html" id="login-link">Log in</a>
-      <button type="button" id="logout-btn" class="link-btn" hidden>Log out</button>
-    </nav>
-  </header>
+<body class="app">
+  <header id="topbar" class="topbar"></header>
 
-  <main class="container">
-    <form id="post-form" class="card" hidden>
-      <label for="post-content" class="sr-only">What's happening on campus?</label>
-      <textarea id="post-content" name="content" maxlength="1000" rows="3"
-                placeholder="What's happening on campus?" required></textarea>
-      <div class="form-row">
-        <label class="file-label">
-          📷 Photo
-          <input type="file" id="post-image" name="image" accept="image/jpeg,image/png,image/gif">
-        </label>
-        <span id="char-count" class="muted">0 / 1000</span>
-        <button type="submit" id="post-submit">Post</button>
+  <div class="app-shell">
+    <!-- Left column: filled by nav.js (fixed bottom tab bar on phones) -->
+    <aside id="sidebar" class="sidebar"></aside>
+
+    <!-- data-state (loading | ready | empty | error) and data-tab are set by feed.js for styling -->
+    <main id="feed-page" class="app-main feed-page" data-state="loading" data-tab="for-you">
+      <h1 class="sr-only">Home</h1>
+
+      <form id="post-form" class="card composer" hidden>
+        <div class="composer-main">
+          <span id="composer-avatar" class="composer-avatar" aria-hidden="true"></span>
+          <div class="composer-body">
+            <label for="post-content" class="sr-only">What's happening on campus?</label>
+            <textarea id="post-content" name="content" maxlength="500" rows="3"
+                      placeholder="What's happening on campus?" required></textarea>
+            <div id="image-preview-wrap" class="preview-wrap" hidden>
+              <img id="image-preview" class="preview" alt="Selected image preview" hidden>
+              <button type="button" id="image-remove" class="preview-remove" aria-label="Remove photo">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="form-row composer-actions">
+          <label class="file-label photo-pill">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><path d="M12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/></svg>
+            Add photo
+            <input type="file" id="post-image" name="image" accept="image/jpeg,image/png,image/webp">
+          </label>
+          <span id="char-count" class="muted" aria-live="polite">0 / 500</span>
+          <button type="submit" id="post-submit" class="btn btn-primary" disabled>Post</button>
+        </div>
+        <p id="post-error" class="error" role="alert" hidden></p>
+      </form>
+
+      <p id="login-prompt" class="card welcome-card welcome-slim" hidden>
+        <span class="welcome-text">Log in to like, comment and post</span>
+        <span class="welcome-actions">
+          <a href="/login.html" id="login-prompt-login" class="btn btn-primary btn-sm">Log in</a>
+          <a href="/register.html" id="login-prompt-register" class="btn btn-secondary btn-sm">Register</a>
+        </span>
+      </p>
+
+      <div class="feed-tabs" role="tablist" aria-label="Feed">
+        <button type="button" role="tab" id="tab-for-you" class="feed-tab" data-tab="for-you"
+                aria-selected="true" aria-controls="feed">For You</button>
+        <button type="button" role="tab" id="tab-following" class="feed-tab" data-tab="following"
+                aria-selected="false" aria-controls="feed" tabindex="-1">Following</button>
       </div>
-      <img id="image-preview" class="preview" alt="Selected image preview" hidden>
-      <p id="post-error" class="error" role="alert" hidden></p>
-    </form>
 
-    <p id="login-prompt" class="card muted" hidden>
-      <a href="/login.html">Log in</a> to share a post.
-    </p>
+      <button type="button" id="new-posts" class="new-posts-pill" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+        <span id="new-posts-label"></span>
+      </button>
 
-    <section id="feed" aria-live="polite"></section>
-    <button type="button" id="load-more" hidden>Load more</button>
-    <p id="feed-status" class="muted"></p>
-  </main>
+      <section id="feed" class="feed-list" role="tabpanel" aria-labelledby="tab-for-you" aria-live="polite"></section>
 
+      <!-- Placeholder cards while a page of posts loads (decorative) -->
+      <div id="feed-skeleton" class="feed-skeleton" aria-hidden="true">
+        <div class="card skeleton-card"><span class="sk sk-avatar"></span><span class="sk sk-name"></span><span class="sk sk-line"></span><span class="sk sk-line sk-short"></span></div>
+        <div class="card skeleton-card"><span class="sk sk-avatar"></span><span class="sk sk-name"></span><span class="sk sk-line"></span><span class="sk sk-line sk-short"></span></div>
+        <div class="card skeleton-card"><span class="sk sk-avatar"></span><span class="sk sk-name"></span><span class="sk sk-line"></span><span class="sk sk-line sk-short"></span></div>
+      </div>
+
+      <button type="button" id="load-more" class="btn btn-secondary" hidden>Load more</button>
+
+      <div class="feed-state">
+        <svg class="empty-art" viewBox="0 0 160 120" aria-hidden="true" focusable="false">
+          <rect class="empty-card" x="28" y="18" width="104" height="78" rx="12"/>
+          <circle class="empty-dot" cx="50" cy="40" r="9"/>
+          <rect class="empty-bar" x="66" y="35" width="48" height="8" rx="4"/>
+          <rect class="empty-bar" x="42" y="58" width="76" height="7" rx="3.5"/>
+          <rect class="empty-bar" x="42" y="72" width="52" height="7" rx="3.5"/>
+          <circle class="empty-plus" cx="126" cy="92" r="16"/>
+          <path class="empty-plus-mark" d="M126 85v14M119 92h14"/>
+        </svg>
+        <p id="feed-status" class="muted feed-status"></p>
+        <a id="feed-empty-link" class="btn btn-secondary btn-sm" href="#suggestions" hidden>See people you may know</a>
+        <button type="button" id="feed-retry" class="btn btn-secondary btn-sm" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+          Retry
+        </button>
+      </div>
+    </main>
+
+    <!-- Right column (hidden under 1024px unless linked to with #suggestions) -->
+    <aside id="suggestions" class="right-col" aria-labelledby="suggestions-title">
+      <section class="card side-card">
+        <h2 id="suggestions-title" class="side-title">People you may know</h2>
+        <ul id="suggestion-list" class="suggest-list"></ul>
+        <p id="suggestion-status" class="meta" hidden></p>
+      </section>
+      <footer class="side-footer">
+        <p>XMUM Connect · SWE301 group project</p>
+        <p>Made by students, for students.</p>
+      </footer>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="/js/nav.js"></script>
   <script type="module" src="/js/feed.js"></script>
 </body>
 </html>

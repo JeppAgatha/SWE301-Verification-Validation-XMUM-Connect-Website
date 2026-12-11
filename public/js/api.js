@@ -1,5 +1,8 @@
-// Thin wrapper around the endpoints in docs/api.md.
-// Every function returns parsed JSON or throws an Error with the server's message.
+// The only file that talks to the backend. Endpoints are described in docs/api.md.
+//
+// api(method, path, body) returns the parsed JSON body (or null for 204),
+// or throws an Error whose message is the server's `error` text and whose
+// `status` is the HTTP status (0 when the server could not be reached).
 
 const TOKEN_KEY = 'xmum_token';
 const USER_KEY = 'xmum_user';
@@ -7,8 +10,11 @@ const USER_KEY = 'xmum_user';
 export function getToken() { return localStorage.getItem(TOKEN_KEY); }
 
 export function getUser() {
-  const raw = localStorage.getItem(USER_KEY);
-  return raw ? JSON.parse(raw) : null;
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY)) || null;
+  } catch {
+    return null;
+  }
 }
 
 function saveSession(token, user) {
@@ -21,22 +27,29 @@ export function clearSession() {
   localStorage.removeItem(USER_KEY);
 }
 
-async function request(method, path, body) {
+export async function api(method, path, body) {
   const headers = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   // FormData sets its own multipart Content-Type; only set JSON ourselves.
-  if (body && !(body instanceof FormData)) {
+  if (body !== undefined && !(body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(body);
   }
 
-  const res = await fetch(path, { method, headers, body });
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body });
+  } catch {
+    const err = new Error('Cannot reach the server. Check your connection and try again.');
+    err.status = 0;
+    throw err;
+  }
   if (res.status === 204) return null;
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && token) clearSession(); // token expired
+    if (res.status === 401 && token) clearSession(); // token expired or logged out elsewhere
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
     throw err;
@@ -44,29 +57,64 @@ async function request(method, path, body) {
   return data;
 }
 
+// ---- Accounts --------------------------------------------------------------
+
+// fields: { username, display_name, email, password, confirm_password }
+// Does not log in: the server returns no token.
+export const register = (fields) => api('POST', '/api/register', fields);
+
 export async function login(username, password) {
-  const data = await request('POST', '/api/login', { username, password });
+  const data = await api('POST', '/api/login', { username, password });
   saveSession(data.token, data.user);
   return data.user;
 }
 
 export async function logout() {
-  try { await request('POST', '/api/logout'); } finally { clearSession(); }
+  try { await api('POST', '/api/logout'); } finally { clearSession(); }
 }
 
-export const me = () => request('GET', '/api/me');
+export const me = () => api('GET', '/api/me');
 
-export function listPosts({ limit = 20, before } = {}) {
+// ---- Posts -----------------------------------------------------------------
+
+// feed: undefined (everyone) or 'following' (PROPOSED, docs/api.md).
+export function listPosts({ limit = 20, before, feed } = {}) {
   const params = new URLSearchParams({ limit });
   if (before) params.set('before', before);
-  return request('GET', `/api/posts?${params}`);
+  if (feed) params.set('feed', feed);
+  return api('GET', `/api/posts?${params}`);
 }
 
 export function createPost(content, imageFile) {
   const form = new FormData();
   form.append('content', content);
   if (imageFile) form.append('image', imageFile);
-  return request('POST', '/api/posts', form);
+  return api('POST', '/api/posts', form);
 }
 
-export const deletePost = (id) => request('DELETE', `/api/posts/${id}`);
+export const deletePost = (id) => api('DELETE', `/api/posts/${id}`);
+
+// ---- PROPOSED endpoints (docs/api.md, "PROPOSED"; mock server only for now) --
+
+// -> { liked, like_count }
+export const likePost = (id) => api('POST', `/api/posts/${id}/like`);
+export const unlikePost = (id) => api('DELETE', `/api/posts/${id}/like`);
+
+// -> { comments: [...] } / the new comment
+export const listComments = (postId) => api('GET', `/api/posts/${postId}/comments`);
+export const addComment = (postId, content) => api('POST', `/api/posts/${postId}/comments`, { content });
+
+// -> { following }
+export const followUser = (id) => api('POST', `/api/users/${id}/follow`);
+export const unfollowUser = (id) => api('DELETE', `/api/users/${id}/follow`);
+
+// -> { users: [...] }
+export const listSuggestions = (limit = 5) => api('GET', `/api/users/suggestions?${new URLSearchParams({ limit })}`);
+
+// -> { confessions: [...] } / the new confession. Confessions never carry an author.
+export function listConfessions({ limit = 20, before } = {}) {
+  const params = new URLSearchParams({ limit });
+  if (before) params.set('before', before);
+  return api('GET', `/api/confessions?${params}`);
+}
+export const createConfession = (content) => api('POST', '/api/confessions', { content });

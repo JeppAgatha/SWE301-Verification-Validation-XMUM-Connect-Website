@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Confessions · XMUM Connect</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="app">
+  <header id="topbar" class="topbar"></header>
+
+  <div class="app-shell">
+    <aside id="sidebar" class="sidebar"></aside>
+
+    <!-- data-state (loading | ready | empty | error) is set by confessions.js for styling -->
+    <main id="confessions-page" class="app-main feed-page" data-state="loading">
+      <div class="page-head">
+        <h1 class="page-title">Confessions</h1>
+        <p class="muted">Say it anonymously. Your name is never shown, not even to you.</p>
+      </div>
+
+      <form id="confession-form" class="card composer confession-composer" hidden>
+        <div class="composer-main">
+          <span class="composer-avatar mask-avatar" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24" focusable="false"><path d="M3 7c3-1.5 6-1.5 9 0 3-1.5 6-1.5 9 0v4c0 4.5-4 8-9 8s-9-3.5-9-8V7Z"/><path d="M7.5 11.5h2.5"/><path d="M14 11.5h2.5"/></svg>
+          </span>
+          <div class="composer-body">
+            <label for="confession-content" class="sr-only">Your confession</label>
+            <textarea id="confession-content" name="content" maxlength="500" rows="3"
+                      placeholder="What's on your mind? Nobody will know it's you." required></textarea>
+          </div>
+        </div>
+        <div class="form-row composer-actions">
+          <span class="anon-note meta">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7c3-1.5 6-1.5 9 0 3-1.5 6-1.5 9 0v4c0 4.5-4 8-9 8s-9-3.5-9-8V7Z"/></svg>
+            Posted as Anonymous
+          </span>
+          <span id="confession-count" class="muted" aria-live="polite">0 / 500</span>
+          <button type="submit" id="confession-submit" class="btn btn-primary" disabled>Confess</button>
+        </div>
+        <p id="confession-error" class="error" role="alert" hidden></p>
+      </form>
+
+      <p id="confession-login-prompt" class="card welcome-card welcome-slim" hidden>
+        <span class="welcome-text">Log in to post a confession</span>
+        <span class="welcome-actions">
+          <a href="/login.html" id="confession-login-link" class="btn btn-primary btn-sm">Log in</a>
+          <a href="/register.html" id="confession-register-link" class="btn btn-secondary btn-sm">Register</a>
+        </span>
+      </p>
+
+      <section id="confession-list" class="feed-list" aria-label="Confessions" aria-live="polite"></section>
+
+      <div id="confession-skeleton" class="feed-skeleton" aria-hidden="true">
+        <div class="card skeleton-card"><span class="sk sk-avatar"></span><span class="sk sk-name"></span><span class="sk sk-line"></span><span class="sk sk-line sk-short"></span></div>
+        <div class="card skeleton-card"><span class="sk sk-avatar"></span><span class="sk sk-name"></span><span class="sk sk-line"></span><span class="sk sk-line sk-short"></span></div>
+        <div class="card skeleton-card"><span class="sk sk-avatar"></span><span class="sk sk-name"></span><span class="sk sk-line"></span><span class="sk sk-line sk-short"></span></div>
+      </div>
+
+      <button type="button" id="confession-load-more" class="btn btn-secondary" hidden>Load more</button>
+
+      <div class="feed-state">
+        <svg class="empty-art" viewBox="0 0 160 120" aria-hidden="true" focusable="false">
+          <rect class="empty-card" x="28" y="18" width="104" height="78" rx="12"/>
+          <circle class="empty-dot" cx="50" cy="40" r="9"/>
+          <rect class="empty-bar" x="66" y="35" width="48" height="8" rx="4"/>
+          <rect class="empty-bar" x="42" y="58" width="76" height="7" rx="3.5"/>
+          <rect class="empty-bar" x="42" y="72" width="52" height="7" rx="3.5"/>
+        </svg>
+        <p id="confession-status" class="muted feed-status"></p>
+        <button type="button" id="confession-retry" class="btn btn-secondary btn-sm" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+          Retry
+        </button>
+      </div>
+    </main>
+
+    <aside class="right-col" aria-label="About confessions">
+      <section class="card side-card">
+        <h2 class="side-title">How confessions work</h2>
+        <ul class="rules-list">
+          <li>Your name and profile are never shown.</li>
+          <li>Only you see the "Your confession" badge on your own posts.</li>
+          <li>Be kind. No names, no bullying.</li>
+        </ul>
+      </section>
+      <footer class="side-footer">
+        <p>XMUM Connect · SWE301 group project</p>
+        <p>Made by students, for students.</p>
+      </footer>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="/js/nav.js"></script>
+  <script type="module" src="/js/confessions.js"></script>
+</body>
+</html>
