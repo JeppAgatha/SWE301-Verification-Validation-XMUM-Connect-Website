@@ -280,13 +280,16 @@ bool validDisplayName(const std::string& name) {
     return !name.empty() && name.length() <= 100;
 }
 
+
 bool validEmail(const std::string& email) {
     static const std::regex pattern(
-        R"(^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$)"
+        R"(^[A-Za-z]{3}[0-9]{7}@xmu\.edu\.my$)",
+        std::regex::icase
     );
 
     return std::regex_match(email, pattern);
 }
+
 
 bool validPassword(const std::string& password) {
     if (password.length() < 8) return false;
@@ -507,6 +510,132 @@ void handleCreatePost(const httplib::Request& req, httplib::Response& res) {
     sendJson(res, 201, postJson(st));
 }
 
+void handleListConfessions(const httplib::Request& req, httplib::Response& res) {
+    long long limit = 20;
+
+    if (req.has_param("limit")) {
+        try {
+            limit = std::stoll(req.get_param_value("limit"));
+        } catch (...) {}
+    }
+
+    limit = std::max(1LL, std::min(limit, 100LL));
+
+    long long before = 0;
+
+    if (req.has_param("before")) {
+        try {
+            before = std::stoll(req.get_param_value("before"));
+        } catch (...) {}
+    }
+
+    std::lock_guard<std::mutex> lock(dbMutex);
+
+    // Identify the viewer, if logged in.
+    // Guests can still view confessions.
+    auto viewer = currentUser(req);
+
+    std::string sql =
+        "SELECT c.id, c.content, "
+        "DATE_FORMAT(c.created_at, '%Y-%m-%dT%H:%i:%sZ'), "
+        "c.user_id "
+        "FROM confessions c " +
+        std::string(before > 0 ? "WHERE c.id < ? " : "") +
+        "ORDER BY c.id DESC LIMIT ?";
+
+    Stmt st(sql.c_str());
+
+    int i = 1;
+    if (before > 0) st.bind(i++, before);
+    st.bind(i, limit);
+
+    json confessions = json::array();
+
+    while (st.step()) {
+        long long authorId = st.colInt(3);
+
+        confessions.push_back({
+            {"id", st.colInt(0)},
+            {"content", st.colText(1)},
+            {"created_at", st.colText(2)},
+            {"mine", viewer && viewer->id == authorId}
+        });
+    }
+
+    sendJson(res, 200, {{"confessions", confessions}});
+}
+
+void handleCreateConfession(const httplib::Request& req, httplib::Response& res) {
+    json body = json::parse(req.body, nullptr, false);
+
+    if (body.is_discarded() ||
+        !body.is_object() ||
+        !body.contains("content") ||
+        !body["content"].is_string()) {
+        return sendError(res, 400, "Confession content is required");
+    }
+
+    std::string content = body["content"].get<std::string>();
+
+    // Remove leading and trailing whitespace.
+    auto first = content.find_first_not_of(" \t\r\n");
+    auto last = content.find_last_not_of(" \t\r\n");
+
+    content = first == std::string::npos
+        ? ""
+        : content.substr(first, last - first + 1);
+
+    // Count UTF-8 characters instead of bytes.
+    size_t chars = 0;
+
+    for (unsigned char c : content) {
+        if ((c & 0xC0) != 0x80) ++chars;
+    }
+
+    if (chars < 1 || chars > 500) {
+        return sendError(res, 400, "Confession must be 1-500 characters");
+    }
+
+    std::lock_guard<std::mutex> lock(dbMutex);
+
+    auto user = currentUser(req);
+
+    if (!user) {
+        return sendError(res, 401, "Not logged in");
+    }
+
+    Stmt ins(
+        "INSERT INTO confessions (user_id, content) "
+        "VALUES (?, ?)"
+    );
+
+    ins.bind(1, user->id)
+       .bind(2, content)
+       .step();
+
+    long long confessionId =
+        static_cast<long long>(ins.lastInsertId());
+
+    Stmt st(
+        "SELECT id, content, "
+        "DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') "
+        "FROM confessions WHERE id = ?"
+    );
+
+    st.bind(1, confessionId);
+
+    if (!st.step()) {
+        return sendError(res, 500, "Could not retrieve the new confession");
+    }
+
+    sendJson(res, 201, {
+        {"id", st.colInt(0)},
+        {"content", st.colText(1)},
+        {"created_at", st.colText(2)},
+        {"mine", true}
+    });
+}
+
 void handleDeletePost(const httplib::Request& req, httplib::Response& res) {
     long long id = std::stoll(req.matches[1]);
     std::lock_guard<std::mutex> lock(dbMutex);
@@ -562,6 +691,8 @@ int main() {
     svr.Get("/api/posts", handleListPosts);
     svr.Post("/api/posts", handleCreatePost);
     svr.Delete(R"(/api/posts/(\d+))", handleDeletePost);
+    svr.Get("/api/confessions", handleListConfessions);
+    svr.Post("/api/confessions", handleCreateConfession);
 
     // Unknown /api routes -> JSON 404 (static files handle the rest)
     svr.set_error_handler([](const httplib::Request& req, httplib::Response& res) {

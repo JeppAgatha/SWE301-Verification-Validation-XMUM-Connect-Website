@@ -30,6 +30,23 @@ CREATE TABLE IF NOT EXISTS posts (
         ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS confessions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    content VARCHAR(500) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    INDEX idx_confessions_id (id DESC),
+
+    CONSTRAINT chk_confession_content
+        CHECK (CHAR_LENGTH(content) BETWEEN 1 AND 500),
+
+    CONSTRAINT fk_confessions_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS sessions (
     token VARCHAR(128) PRIMARY KEY,
     user_id INT NOT NULL,
