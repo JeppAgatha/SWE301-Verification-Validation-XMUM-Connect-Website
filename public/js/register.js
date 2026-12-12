@@ -18,20 +18,37 @@ const field = {
 // the server checks everything again and its message wins.
 const USERNAME_RE = /^[A-Za-z0-9]{3,30}$/;
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+// Campus email = student ID + @xmu.edu.my, e.g. SWE2409151@xmu.edu.my
+// (programme letters, then digits; any letter case). Stricter than the server
+// today: see "PROPOSED: campus email only" in docs/api.md.
+const CAMPUS_EMAIL_RE = /^[A-Za-z]+[0-9]+@xmu\.edu\.my$/i;
 const byteLength = (s) => new TextEncoder().encode(s).length;
 
-// Returns [fieldName, message] for the first problem, or null.
+// Returns { fieldName: message } for every problem found ({} means the form is valid).
 function checkForm(v) {
+  const errors = {};
+
   if (!USERNAME_RE.test(v.username))
-    return ['username', 'Username must be 3-30 characters and contain only letters and numbers.'];
-  if (!v.display_name) return ['display_name', 'Please enter a display name.'];
-  if (byteLength(v.display_name) > 100) return ['display_name', 'Display name is too long.'];
-  if (!EMAIL_RE.test(v.email)) return ['email', 'Please enter a valid email address.'];
+    errors.username = 'Username must be 3-30 characters and contain only letters and numbers.';
+
+  if (!v.display_name)
+    errors.display_name = 'Please enter a display name.';
+  else if (byteLength(v.display_name) > 100)
+    errors.display_name = 'Display name is too long.';
+
+  if (!EMAIL_RE.test(v.email))
+    errors.email = 'Please enter a valid email address.';
+  else if (!CAMPUS_EMAIL_RE.test(v.email))
+    errors.email = 'Please use your campus email: your student ID followed by @xmu.edu.my (e.g. SWE2409151@xmu.edu.my).';
+
   const p = v.password;
   if (p.length < 8 || !/[0-9]/.test(p) || !/[^A-Za-z0-9\s]/.test(p))
-    return ['password', 'Password must contain at least 8 characters, 1 number and 1 special character.'];
-  if (p !== v.confirm_password) return ['confirm_password', 'Passwords do not match.'];
-  return null;
+    errors.password = 'Password must contain at least 8 characters, 1 number and 1 special character.';
+
+  if (p !== v.confirm_password)
+    errors.confirm_password = 'Passwords do not match.';
+
+  return errors;   // {} means the form is valid
 }
 
 // Guess which field a server message is about, to highlight it.
@@ -55,6 +72,16 @@ function showError(message, fieldName) {
   }
 }
 
+// Client-side problems: mark every bad field, list every message (one per line)
+// in the alert box, and move focus to the first bad field.
+function showErrors(errors) {
+  const names = Object.keys(field).filter((name) => errors[name]);   // keep form order
+  errorEl.textContent = names.map((name) => errors[name]).join('\n');
+  errorEl.hidden = false;
+  names.forEach((name) => field[name].setAttribute('aria-invalid', 'true'));
+  field[names[0]].focus();
+}
+
 function clearErrors() {
   errorEl.hidden = true;
   errorEl.textContent = '';
@@ -73,8 +100,8 @@ form.addEventListener('submit', async (e) => {
     confirm_password: field.confirm_password.value,
   };
 
-  const problem = checkForm(values);
-  if (problem) return showError(problem[1], problem[0]);
+  const errors = checkForm(values);
+  if (Object.keys(errors).length) return showErrors(errors);
 
   submitBtn.disabled = true;
   try {

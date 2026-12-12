@@ -22,6 +22,14 @@ function saveSession(token, user) {
   localStorage.setItem(USER_KEY, JSON.stringify(user));
 }
 
+// Keep the stored user in step after a profile change (name, picture, ...),
+// so the navigation shows the new values without logging in again.
+export function updateStoredUser(fields) {
+  const user = getUser();
+  if (!user) return;
+  localStorage.setItem(USER_KEY, JSON.stringify({ ...user, ...fields }));
+}
+
 export function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
@@ -118,3 +126,25 @@ export function listConfessions({ limit = 20, before } = {}) {
   return api('GET', `/api/confessions?${params}`);
 }
 export const createConfession = (content) => api('POST', '/api/confessions', { content });
+
+// ---- PROPOSED: profiles ------------------------------------------------------
+
+// -> Profile (docs/api.md, "PROPOSED: Profile")
+export const getProfile = (id) => api('GET', `/api/users/${id}`);
+
+// -> { posts: [...] }: one user's posts, newest first
+export function listUserPosts(id, { limit = 20, before } = {}) {
+  const params = new URLSearchParams({ limit });
+  if (before) params.set('before', before);
+  return api('GET', `/api/users/${id}/posts?${params}`);
+}
+
+// fields: { display_name, bio, major, intake_year, study_year, hobbies, clubs } -> Profile
+export const updateProfile = (fields) => api('PUT', '/api/me/profile', fields);
+
+// -> { avatar_url }
+export function uploadAvatar(file) {
+  const form = new FormData();
+  form.append('avatar', file);
+  return api('POST', '/api/me/avatar', form);
+}

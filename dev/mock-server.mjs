@@ -44,6 +44,21 @@ const users = [
   { id: 6, username: 'kenji', display_name: 'Kenji Ong', major: 'Data Science', intake_year: 2022, avatar_url: null },
   { id: 7, username: 'meilin', display_name: 'Mei Lin', major: 'Journalism', intake_year: 2025, avatar_url: null },
 ];
+// PROPOSED profile fields (docs/api.md, "Profile"): bio, study_year, hobbies, clubs.
+const PROFILES = {
+  1: ['Coffee-powered CS student. I organise the weekly coding night in block A.', 2, ['Coding', 'Bouldering', 'Photography'], ['Computer Science Society', 'Hiking Club']],
+  2: ['Badminton most evenings. Ask me about the best nasi lemak near campus.', 1, ['Badminton', 'Cooking'], ['Badminton Club']],
+  3: ['Numbers, markets and bubble tea.', 3, ['Investing', 'Running'], ['Finance Society']],
+  4: [null, 1, [], []],
+  5: ['Ocean nerd. Weekend beach clean-ups at Morib, everyone welcome.', 2, ['Diving', 'Volunteering'], ['Green Campus', 'Diving Club']],
+  6: ['Data, D3 and the Great Hall at golden hour.', 4, ['Photography', 'Hackathons'], ['Data Science Club', 'Photography Club']],
+  7: ['Campus radio host on Thursday nights.', 1, ['Radio', 'Writing'], ['Campus Radio']],
+};
+for (const u of users) {
+  const [bio = null, study_year = null, hobbies = [], clubs = []] = PROFILES[u.id] || [];
+  Object.assign(u, { bio, study_year, hobbies, clubs });
+}
+
 // Private account data, never sent to the client: user id -> { email, hash }
 const accounts = new Map(users.map((u) => [u.id, { email: `${u.username}@example.com`, hash: DEMO_HASH }]));
 let nextUserId = users.length + 1;
@@ -99,6 +114,14 @@ const postOut = (p, viewer) => ({
   id: p.id, author: authorOut(userById(p.author_id), viewer), content: p.content, image_url: p.image_url,
   created_at: p.created_at, like_count: likes.get(p.id)?.size ?? 0, liked_by_me: !!viewer && !!likes.get(p.id)?.has(viewer.id),
   comment_count: comments.filter((c) => c.post_id === p.id).length,
+});
+// PROPOSED: full profile for GET /api/users/:id and PUT /api/me/profile
+const profileOut = (u, viewer) => ({
+  ...authorOut(u, viewer),
+  bio: u.bio ?? null, study_year: u.study_year ?? null, hobbies: u.hobbies ?? [], clubs: u.clubs ?? [],
+  follower_count: [...follows].filter((k) => k.endsWith(`:${u.id}`)).length,
+  following_count: [...follows].filter((k) => k.startsWith(`${u.id}:`)).length,
+  post_count: posts.filter((p) => p.author_id === u.id).length,
 });
 const commentOut = (c) => ({ id: c.id, post_id: c.post_id, author: userOut(userById(c.author_id)), content: c.content, created_at: c.created_at });
 // Never includes the author: only whether the viewer wrote it.
@@ -200,6 +223,40 @@ function parseMultipart(buf, contentType) {
   }
   return fields;
 }
+
+// PROPOSED PUT /api/me/profile checks (docs/api.md): returns the cleaned
+// fields, or { error } with the first problem.
+function checkProfile(b) {
+  if (!b) return { error: 'Invalid request body' };
+  const str = (v) => (typeof v === 'string' ? trimServer(v) : null);
+  const display_name = str(b.display_name);
+  if (!display_name || Buffer.byteLength(display_name) > 100)
+    return { error: 'Display name is required and must not exceed 100 characters' };
+  const bio = b.bio == null ? '' : str(b.bio);
+  if (bio === null || charCount(bio) > 300) return { error: 'Bio must be 300 characters or fewer' };
+  const major = b.major == null ? '' : str(b.major);
+  if (major === null || charCount(major) > 100) return { error: 'Major must be 100 characters or fewer' };
+  const year = (v) => (v === null || v === undefined || v === '' ? null : Number.isInteger(v) ? v : NaN);
+  const intake_year = year(b.intake_year);
+  if (Number.isNaN(intake_year) || (intake_year !== null && (intake_year < 2000 || intake_year > 2100)))
+    return { error: 'Intake year must be between 2000 and 2100' };
+  const study_year = year(b.study_year);
+  if (Number.isNaN(study_year) || (study_year !== null && (study_year < 1 || study_year > 6)))
+    return { error: 'Study year must be between 1 and 6' };
+  const list = (v, what) => {
+    if (v == null) return [];
+    if (!Array.isArray(v) || v.length > 10 || v.some((x) => typeof x !== 'string')) return null;
+    const out = v.map(trimServer).filter(Boolean);
+    return out.some((x) => charCount(x) > 40) ? null : [...new Set(out)];
+  };
+  const hobbies = list(b.hobbies);
+  if (!hobbies) return { error: 'Hobbies: up to 10, each up to 40 characters' };
+  const clubs = list(b.clubs);
+  if (!clubs) return { error: 'Clubs: up to 10, each up to 40 characters' };
+  return { display_name, bio: bio || null, major: major || null, intake_year, study_year, hobbies, clubs };
+}
+const AVATAR_TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+const MAX_AVATAR = 2 * 1024 * 1024;
 
 // ---- API routes -----------------------------------------------------------
 async function handleApi(req, res, url) {
@@ -366,18 +423,62 @@ async function handleApi(req, res, url) {
     return send(res, 200, { users: list });
   }
 
+  // ---- PROPOSED: profiles ----
+  const prof = /^GET \/api\/users\/(\d+)$/.exec(route);
+  if (prof) {
+    const u = userById(Number(prof[1]));
+    if (!u) return fail(res, 404, 'User not found');
+    return send(res, 200, profileOut(u, currentUser(req)));
+  }
+
+  const uposts = /^GET \/api\/users\/(\d+)\/posts$/.exec(route);
+  if (uposts) {
+    const u = userById(Number(uposts[1]));
+    if (!u) return fail(res, 404, 'User not found');
+    const viewer = currentUser(req);
+    return send(res, 200, { posts: page(posts.filter((p) => p.author_id === u.id), url).map((p) => postOut(p, viewer)) });
+  }
+
+  if (route === 'PUT /api/me/profile') {
+    const body = await readJsonObject(req);
+    const user = currentUser(req);
+    if (!user) return fail(res, 401, 'Not logged in');
+    const clean = checkProfile(body);
+    if (clean.error) return fail(res, 400, clean.error);
+    Object.assign(user, clean);
+    return send(res, 200, profileOut(user, user));
+  }
+
+  if (route === 'POST /api/me/avatar') {
+    const body = await readBody(req);
+    const user = currentUser(req);
+    if (!user) return fail(res, 401, 'Not logged in');
+    if (!/^multipart\/form-data/i.test(req.headers['content-type'] || '')) return fail(res, 400, 'Expected multipart/form-data');
+    const img = (parseMultipart(body, req.headers['content-type']) || {}).avatar;
+    if (!img?.filename) return fail(res, 400, 'Please choose a picture');
+    const ext = AVATAR_TYPES[img.type];
+    if (!ext) return fail(res, 400, 'Picture must be JPEG, PNG or WebP');
+    if (img.data.length > MAX_AVATAR) return fail(res, 413, 'Picture must be 2 MB or smaller');
+    const name = `avatar-${user.id}-${Date.now()}${ext}`;
+    fs.writeFileSync(path.join(UPLOADS, name), img.data);
+    user.avatar_url = `/uploads/${name}`;
+    return send(res, 200, { avatar_url: user.avatar_url });
+  }
+
   if (route === 'GET /api/confessions') {
     const viewer = currentUser(req);
     return send(res, 200, { confessions: page(confessions, url).map((c) => confessionOut(c, viewer)) });
   }
 
   if (route === 'POST /api/confessions') {
-    const user = currentUser(req);
-    if (!user) return fail(res, 401, 'Not logged in');
+    // Same order as server/main.cpp: validate the body first, then check the token.
     const body = await readJsonObject(req);
-    const content = trimServer(typeof body?.content === 'string' ? body.content : '');
+    if (!body || typeof body.content !== 'string') return fail(res, 400, 'Confession content is required');
+    const content = trimServer(body.content);
     const n = charCount(content);
     if (n < 1 || n > 500) return fail(res, 400, 'Confession must be 1-500 characters');
+    const user = currentUser(req);
+    if (!user) return fail(res, 401, 'Not logged in');
     const c = { id: Math.max(0, ...confessions.map((x) => x.id)) + 1, author_id: user.id, content, created_at: isoNow() };
     confessions.unshift(c);
     return send(res, 201, confessionOut(c, user));

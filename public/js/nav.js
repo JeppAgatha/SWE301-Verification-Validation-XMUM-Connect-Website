@@ -1,5 +1,5 @@
 // Shared navigation. Every page has an empty <header id="topbar">; app pages
-// (Home, Confessions) also have an empty <aside id="sidebar">.
+// (Home, Confessions, Profile) also have an empty <aside id="sidebar">.
 // User text is set with textContent only.
 //
 // There is exactly one <nav id="nav">, so ids stay unique:
@@ -25,7 +25,10 @@ function link(id, href, label, iconName, extraClass = '') {
   a.className = `nav-item ${extraClass}`.trim();
   navLabel(a, label, iconName);
   // Mark the current page for screen readers and styling.
-  if (new URL(href, location.href).pathname === location.pathname) a.setAttribute('aria-current', 'page');
+  // A link with a query (Profile: ?id=<me>) only counts when the query matches too,
+  // so someone else's profile does not light up "Profile".
+  const url = new URL(href, location.href);
+  if (url.pathname === location.pathname && (!url.search || url.search === location.search)) a.setAttribute('aria-current', 'page');
   return a;
 }
 

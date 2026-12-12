@@ -103,6 +103,19 @@ All five fields must be present and must be strings. The server checks them in t
 The server does not check for a campus email domain. A campus-only rule would
 need a backend change (ask backend).
 
+**PROPOSED: campus email only.** Campus emails are the student ID followed by
+`@xmu.edu.my`, e.g. `SWE2409151@xmu.edu.my`. The register page already
+enforces this in the browser with
+`^[A-Za-z]+[0-9]+@xmu\.edu\.my$` (case-insensitive: programme letters, then digits).
+Proposed server rule, checked after the general email format:
+
+| Check | Status | `error` |
+|---|---|---|
+| `email` matches `^[A-Za-z]+[0-9]+@xmu\.edu\.my$` (case-insensitive) | 400 | `Please use your campus email (student ID followed by @xmu.edu.my)` |
+
+Until the server does this, an API client that skips the page can still register
+with any email address. The mock server matches the real server and also accepts any domain.
+
 ### `POST /api/login`
 Request:
 ```json
@@ -173,6 +186,34 @@ Deletes a post. Only its author may delete it. `:id` must be digits; anything el
 
 ---
 
+### `GET /api/confessions`
+Implemented in `server/main.cpp` (table `confessions` in `db/schema.sql`).
+Anonymous posts, kept separate from normal posts (they never appear in `GET /api/posts`).
+Public. Same paging as posts: `limit` 1–100 (default 20), `before=<id>`, newest first.
+The author is stored but **never returned**; `mine` says whether the viewer wrote it
+(`false` when logged out).
+
+200:
+```json
+{ "confessions": [
+  { "id": 5, "content": "I still get lost in block B.", "created_at": "2026-12-06T08:30:00Z", "mine": false }
+] }
+```
+
+### `POST /api/confessions` 🔒
+Request: `{ "content": "..." }` (JSON). `content` is trimmed (spaces, tabs, CR, LF)
+and counted in characters, not bytes.
+
+Checks, in the server's order (the body is checked **before** the login):
+
+| Check | Status | `error` |
+|---|---|---|
+| Body is a JSON object with a string `content` | 400 | `Confession content is required` |
+| Trimmed `content` is 1–500 characters | 400 | `Confession must be 1-500 characters` |
+| Valid token | 401 | `Not logged in` |
+
+201: the new confession, `{ "id": 6, "content": "...", "created_at": "...", "mine": true }`.
+
 ## NOT IMPLEMENTED YET
 
 The frontend scope needs the features below. `server/main.cpp` and
@@ -181,21 +222,21 @@ Endpoint shapes are added here as **PROPOSED** when the page that needs them is 
 
 | Feature | What is missing |
 |---|---|
-| User profiles | Get a user by id; bio, major, intake year, study year, hobbies, clubs, profile picture |
-| Edit own profile | Update profile fields; upload a profile picture |
+| User profiles | See PROPOSED below (`GET /api/users/:id`, `GET /api/users/:id/posts`) |
+| Edit own profile | See PROPOSED below (`PUT /api/me/profile`, `POST /api/me/avatar`) |
 | A user's posts | Filter posts by author |
 | Edit a post | No `PUT`/`PATCH /api/posts/:id` |
 | Anonymous posts | No "anonymous" flag on posts |
-| Confessions | See PROPOSED below |
+| Confessions | Implemented: see `GET /api/confessions` and `POST /api/confessions` above |
 | Likes | See PROPOSED below |
 | Comments | List and add: see PROPOSED below. Delete a comment: not proposed yet |
-| Follow | Follow/unfollow: see PROPOSED below. Follower/following counts: not proposed yet |
+| Follow | See PROPOSED below (follow/unfollow; counts are in the Profile object) |
 | Personalised feed | See PROPOSED below (`?feed=following`) |
 | Suggestions | See PROPOSED below |
 
 ---
 
-## PROPOSED (used by the Home and Confessions pages)
+## PROPOSED (used by the Home and Profile pages)
 
 Everything in this section is implemented in `dev/mock-server.mjs` only.
 **None of it exists in `server/main.cpp`** — please review and implement.
@@ -253,16 +294,65 @@ Follow / unfollow. Idempotent. 200: `{ "following": true }`.
 "People you may know". Public. `limit` 1–10 (default 5). Users the viewer does not
 follow yet, never the viewer. 200: `{ "users": [ User, ... ] }`.
 
-### PROPOSED: Confessions
-Anonymous posts, kept separate from normal posts (they never appear in `GET /api/posts`).
-**The author is stored but never returned** — not even to the author, except as `mine`.
+### PROPOSED: Profile (used by `profile.html`)
+New columns on `users` (all optional): `bio` (≤ 300 characters), `study_year`
+(1–6), `hobbies` and `clubs` (lists of up to 10 short strings, each ≤ 40
+characters; e.g. a JSON column or two small tables). `major`, `intake_year` and
+`avatar_url` are the extra User fields above.
+
+**Profile object** = User (with the extra fields) plus:
 ```json
-{ "id": 5, "content": "I still get lost in block B.", "created_at": "2026-12-06T08:30:00Z", "mine": false }
+{
+  "id": 1, "username": "alice", "display_name": "Alice Tan",
+  "major": "Computer Science", "intake_year": 2023, "avatar_url": null, "followed_by_me": false,
+  "bio": "Coffee-powered CS student.", "study_year": 2,
+  "hobbies": ["Coding", "Bouldering"], "clubs": ["Computer Science Society"],
+  "follower_count": 2, "following_count": 2, "post_count": 1
+}
 ```
-- `GET /api/confessions?limit=20&before=<id>` — public, newest first, same paging as posts.
-  200: `{ "confessions": [ Confession, ... ] }`. `mine` is `false` when logged out.
-- `POST /api/confessions` 🔒 — body `{ "content": "..." }`, trimmed, 1–500 characters.
-  201: the new Confession (`mine: true`). 400 `Confession must be 1-500 characters`. 401.
+Empty fields are `null` (`bio`, `major`, `intake_year`, `study_year`, `avatar_url`)
+or `[]` (`hobbies`, `clubs`).
+
+#### PROPOSED: `GET /api/users/:id`
+Public. 200: Profile. 404 `User not found`. `followed_by_me` is `false` when logged out.
+
+#### PROPOSED: `GET /api/users/:id/posts?limit=20&before=<id>`
+Public. That user's normal posts (never confessions), newest first, same paging
+and Post shape as `GET /api/posts`. 200: `{ "posts": [ Post, ... ] }`. 404 `User not found`.
+
+#### PROPOSED: `PUT /api/me/profile` 🔒
+Replaces the logged-in user's editable fields. JSON body (the page always sends all of them):
+```json
+{ "display_name": "Alice Tan", "bio": "...", "major": "Computer Science",
+  "intake_year": 2023, "study_year": 2, "hobbies": ["Coding"], "clubs": ["Hiking Club"] }
+```
+Strings are trimmed; `""` and `null` clear a field. Duplicate list items are dropped.
+
+| Check (in this order) | Status | `error` |
+|---|---|---|
+| Valid token | 401 | `Not logged in` |
+| `display_name` is 1–100 bytes (same rule as register) | 400 | `Display name is required and must not exceed 100 characters` |
+| `bio` ≤ 300 characters | 400 | `Bio must be 300 characters or fewer` |
+| `major` ≤ 100 characters | 400 | `Major must be 100 characters or fewer` |
+| `intake_year` is `null` or an integer 2000–2100 | 400 | `Intake year must be between 2000 and 2100` |
+| `study_year` is `null` or an integer 1–6 | 400 | `Study year must be between 1 and 6` |
+| `hobbies`: ≤ 10 strings, each ≤ 40 characters | 400 | `Hobbies: up to 10, each up to 40 characters` |
+| `clubs`: ≤ 10 strings, each ≤ 40 characters | 400 | `Clubs: up to 10, each up to 40 characters` |
+
+200: the updated Profile.
+
+#### PROPOSED: `POST /api/me/avatar` 🔒
+`multipart/form-data` with one file field `avatar`. Replaces the profile picture.
+
+| Check (in this order) | Status | `error` |
+|---|---|---|
+| Valid token | 401 | `Not logged in` |
+| A file was sent in `avatar` | 400 | `Please choose a picture` |
+| Type is JPEG, PNG or WebP | 400 | `Picture must be JPEG, PNG or WebP` |
+| Size ≤ 2 MB | 413 | `Picture must be 2 MB or smaller` |
+
+200: `{ "avatar_url": "/uploads/avatar-1-1765400000000.png" }`. After this, every
+User/author object for this user should carry the new `avatar_url`.
 
 ### PROPOSED: images and post length
 - Accept `image/webp` in `POST /api/posts` (today: JPEG, PNG, GIF → WebP gets 400).
