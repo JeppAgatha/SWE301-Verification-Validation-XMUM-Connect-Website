@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS users (
     display_name VARCHAR(100) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash CHAR(64) NOT NULL,
+    avatar_url VARCHAR(2048) NULL,
+    bio VARCHAR(500) NULL,
+    hobbies VARCHAR(500) NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 

@@ -45,21 +45,45 @@ The frontend shows `error` to the user as is.
 
 ### User
 ```json
-{ "id": 1, "username": "alice", "display_name": "Alice Tan" }
+{
+  "id": 1,
+  "username": "alice",
+  "display_name": "Alice Tan",
+  "email": "SWE2409151@xmu.edu.my",
+  "avatar_url": "/uploads/avatars/alice-avatar.jpg",
+  "bio": "Software Engineering student.",
+  "hobbies": "Gaming, coding, photography"
+}
 ```
-`email` and `password_hash` are never returned.
+
+- `email` is the user's registered XMUM email.
+- `avatar_url` is a URL path or `null` if no avatar has been uploaded.
+- `bio` is a string or `null`, with a maximum of 500 characters.
+- `hobbies` is a string or `null`, with a maximum of 500 characters.
+- `email` is returned in private user profile responses, but is never
+  included in public post author objects.
+- `password_hash` is never returned.
 
 ### Post
 ```json
 {
   "id": 12,
-  "author": { "id": 1, "username": "alice", "display_name": "Alice Tan" },
+  "author": {
+    "id": 1,
+    "username": "alice",
+    "display_name": "Alice Tan",
+    "avatar_url": "/uploads/avatars/alice-avatar.jpg"
+  },
   "content": "Hello XMUM!",
-  "image_url": "/uploads/1733473800000-ab12cd34.jpg",
-  "created_at": "2026-12-06T08:30:00Z"
+  "image_url": "/uploads/example.jpg",
+  "created_at": "2026-12-13T01:00:00Z"
 }
 ```
 `image_url` is `null` when the post has no image.
+
+- `author` contains the post author's public information.
+- `avatar_url` is a URL path or `null` if no avatar has been uploaded.
+- The public post author object does not include the user's email or password hash.
 
 ---
 
@@ -73,7 +97,7 @@ Request:
 {
   "username": "charlie",
   "display_name": "Charlie Ng",
-  "email": "charlie@example.com",
+  "email": "SWE2409151@xmu.edu.my",
   "password": "<password>",
   "confirm_password": "<same password>"
 }
@@ -86,7 +110,7 @@ All five fields must be present and must be strings. The server checks them in t
 | Body is not a JSON object, or a field is missing or not a string | 400 | `All registration fields are required` |
 | `username` matches `^[A-Za-z0-9]{3,30}$` (not trimmed) | 400 | `Username must be 3-30 characters and contain only letters and numbers` |
 | `display_name` is 1–100 **bytes** (UTF-8) | 400 | `Display name is required and must not exceed 100 characters` |
-| `email` matches `^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$` (any domain) | 400 | `Please enter a valid email address` |
+| `email` matches `^[A-Za-z]{3}[0-9]{7}@xmu\.edu\.my$` (case-insensitive) | 400 | Invalid XMUM student email format |
 | `password` is at least 8 bytes, has a digit and has a character that is not a letter, digit or space | 400 | `Password must contain at least 8 characters, 1 number and 1 special character` |
 | `password` equals `confirm_password` | 400 | `Passwords do not match` |
 | Username not taken (case-insensitive) | 409 | `Username is already taken` |
@@ -96,25 +120,17 @@ All five fields must be present and must be strings. The server checks them in t
 ```json
 {
   "message": "Registration successful",
-  "user": { "id": 3, "username": "charlie", "display_name": "Charlie Ng" }
+  "user": {
+    "id": 3,
+    "username": "charlie",
+    "display_name": "Charlie Ng",
+    "email": "SWE2409151@xmu.edu.my",
+    "avatar_url": null,
+    "bio": null,
+    "hobbies": null
+  }
 }
 ```
-
-The server does not check for a campus email domain. A campus-only rule would
-need a backend change (ask backend).
-
-**PROPOSED: campus email only.** Campus emails are the student ID followed by
-`@xmu.edu.my`, e.g. `SWE2409151@xmu.edu.my`. The register page already
-enforces this in the browser with
-`^[A-Za-z]+[0-9]+@xmu\.edu\.my$` (case-insensitive: programme letters, then digits).
-Proposed server rule, checked after the general email format:
-
-| Check | Status | `error` |
-|---|---|---|
-| `email` matches `^[A-Za-z]+[0-9]+@xmu\.edu\.my$` (case-insensitive) | 400 | `Please use your campus email (student ID followed by @xmu.edu.my)` |
-
-Until the server does this, an API client that skips the page can still register
-with any email address. The mock server matches the real server and also accepts any domain.
 
 ### `POST /api/login`
 Request:
@@ -123,7 +139,18 @@ Request:
 ```
 200:
 ```json
-{ "token": "9f1c...e2", "user": { "id": 1, "username": "alice", "display_name": "Alice Tan" } }
+{
+  "token": "example-session-token",
+  "user": {
+    "id": 1,
+    "username": "alice",
+    "display_name": "Alice Tan",
+    "email": "SWE2409151@xmu.edu.my",
+    "avatar_url": "/uploads/avatars/alice-avatar.jpg",
+    "bio": "Software Engineering student.",
+    "hobbies": "Gaming, coding, photography"
+  }
+}
 ```
 - 400 `Username and password are required`: body is not valid JSON, or a field is missing or not a string.
 - 401 `Wrong username or password`.
@@ -135,6 +162,57 @@ Always **204**, no body, even with no token or an unknown token (no 401).
 ### `GET /api/me` 🔒
 200: the current `User`.
 401 `Not logged in` if the token is missing, unknown or expired.
+
+### `PUT /api/profile` 🔒
+Updates the authenticated user's bio and hobbies.
+
+Request:
+```json
+{
+  "bio": "Software Engineering student.",
+  "hobbies": "Gaming, coding, photography"
+}
+```
+
+Both fields are required and must be strings.
+
+| Check | Status | `error` |
+|---|---|---|
+| Invalid JSON | 400 | `Invalid JSON` |
+| Bio or hobbies missing or not a string | 400 | `Bio and hobbies must be strings` |
+| Bio or hobbies exceeds 500 characters | 400 | `Bio and hobbies must not exceed 500 characters` |
+| User is not authenticated | 401 | `Not logged in` |
+
+Empty strings are allowed to clear the bio or hobbies.
+
+200: returns the updated `User` object.
+
+### `POST /api/profile/avatar` 🔒
+Uploads or replaces the authenticated user's profile avatar.
+
+Request: `multipart/form-data`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `image` | File | Yes | Avatar image |
+
+**Validation rules:**
+- Only JPEG, PNG and GIF images are accepted.
+- Maximum file size is 5 MB.
+- User must be authenticated.
+
+| Check | Status | `error` |
+|---|---|---|
+| Request is not multipart/form-data | 400 | `Expected multipart/form-data` |
+| Image field is missing | 400 | `Avatar image is required` |
+| Image filename or content is empty | 400 | `Avatar image is empty` |
+| Unsupported image type | 400 | `Avatar must be JPEG, PNG or GIF` |
+| Image exceeds 5 MB | 413 | `Avatar must be 5 MB or smaller` |
+| User is not authenticated | 401 | `Not logged in` |
+
+200: returns the updated `User` object, including the new `avatar_url`.
+
+The image file is saved in `public/uploads/avatars/`. The database stores its URL path, for example `/uploads/avatars/example.jpg`.
 
 ### `GET /api/posts`
 Lists all posts, newest first (by `id`, descending). **Public**: no login needed, never returns 401.
@@ -214,56 +292,89 @@ Checks, in the server's order (the body is checked **before** the login):
 
 201: the new confession, `{ "id": 6, "content": "...", "created_at": "...", "mine": true }`.
 
+
 ## NOT IMPLEMENTED YET
 
-The frontend scope needs the features below. `server/main.cpp` and
-`db/schema.sql` have nothing for them yet (no tables, no routes, no fields).
-Endpoint shapes are added here as **PROPOSED** when the page that needs them is built.
+The following features are not yet implemented in the backend. Proposed
+endpoint designs are documented in the PROPOSED section below.
 
 | Feature | What is missing |
 |---|---|
-| User profiles | See PROPOSED below (`GET /api/users/:id`, `GET /api/users/:id/posts`) |
-| Edit own profile | See PROPOSED below (`PUT /api/me/profile`, `POST /api/me/avatar`) |
-| A user's posts | Filter posts by author |
+| Public user profiles | No `GET /api/users/:id` endpoint |
+| A user's posts | No endpoint to filter posts by author |
 | Edit a post | No `PUT`/`PATCH /api/posts/:id` |
-| Anonymous posts | No "anonymous" flag on posts |
+| Anonymous posts | No "anonymous" flag on regular posts |
 | Confessions | Implemented: see `GET /api/confessions` and `POST /api/confessions` above |
 | Likes | See PROPOSED below |
 | Comments | List and add: see PROPOSED below. Delete a comment: not proposed yet |
-| Follow | See PROPOSED below (follow/unfollow; counts are in the Profile object) |
+| Follow | See PROPOSED below |
 | Personalised feed | See PROPOSED below (`?feed=following`) |
 | Suggestions | See PROPOSED below |
 
 ---
 
 ## PROPOSED (used by the Home and Profile pages)
+Some features in this section are still proposed and have not yet been
+implemented in `server/main.cpp`.
 
-Everything in this section is implemented in `dev/mock-server.mjs` only.
-**None of it exists in `server/main.cpp`** — please review and implement.
-Until then, on the real server: the extra fields are missing (the frontend
-falls back to 0 / hidden), and these routes return 404, which the frontend
-shows as an error and rolls back.
+The backend already supports user avatars, bio and hobbies. These implemented
+profile features are documented in the main API sections above.
+
+The remaining proposals cover additional User/Post fields, likes, comments,
+following, personalised feeds and suggestions.
 
 Errors use the same `{ "error": "..." }` format. 🔒 = needs the Bearer token.
+
 "Viewer" means the logged-in user making the request (none if logged out).
 
+
 ### PROPOSED: extra User fields
+The following additional fields are not yet implemented in the backend:
+
 ```json
-{ "id": 2, "username": "bob", "display_name": "Bob Lim",
-  "major": "Software Engineering", "intake_year": 2024, "avatar_url": null,
-  "followed_by_me": false }
+{
+  "major": "Software Engineering",
+  "intake_year": 2024,
+  "followed_by_me": false
+}
 ```
-- `major` (string or null), `intake_year` (number or null), `avatar_url` (string or null).
-- `followed_by_me`: does the viewer follow this user? Only in post authors and suggestions; `false` when logged out.
-- Needs new `users` columns: `major`, `intake_year`, `avatar_url`.
+
+- `major` (string or null): derived from the first 3 letters of the XMUM email.
+- `intake_year` (string or null): derived from the first 4 digits after the first 3 letters of the XMUM email.
+- `followed_by_me` (boolean): whether the viewer follows this user. Only included in post authors and suggestions; `false` when logged out.
+
+`major` and `intake_year` are derived by the frontend and do not require separate database columns.
+
+`followed_by_me` requires the follow feature to be implemented.
+
 
 ### PROPOSED: extra Post fields
+
 ```json
-{ "id": 12, "author": { ...User with the fields above... },
-  "content": "Hello XMUM!", "image_url": null, "created_at": "2026-12-06T08:30:00Z",
-  "like_count": 3, "liked_by_me": false, "comment_count": 2 }
+{
+  "id": 12,
+  "author": {
+    "id": 1,
+    "username": "alice",
+    "display_name": "Alice Tan",
+    "avatar_url": "/uploads/avatars/alice-avatar.jpg"
+  },
+  "content": "Hello XMUM!",
+  "image_url": null,
+  "created_at": "2026-12-06T08:30:00Z",
+  "like_count": 3,
+  "liked_by_me": false,
+  "comment_count": 2
+}
 ```
-`liked_by_me` is `false` when logged out. Needs new tables `likes (post_id, user_id)` and `comments`.
+
+- `like_count`: number of likes on the post.
+- `liked_by_me`: whether the viewer has liked the post; `false` when logged out.
+- `comment_count`: number of comments on the post.
+
+These additional fields are not yet implemented.
+They require likes and comments functionality.
+```
 
 ### PROPOSED: `GET /api/posts?feed=following` 🔒
 Same as `GET /api/posts` (same `limit`/`before` paging, newest first) but only
@@ -277,9 +388,18 @@ Like / unlike. Both are idempotent (liking twice is fine).
 ### PROPOSED: `GET /api/posts/:id/comments`
 Public. Oldest first. 200: `{ "comments": [ Comment, ... ] }`. 404 `Post not found`.
 ```json
-{ "id": 7, "post_id": 12, "author": { "id": 2, "username": "bob", "display_name": "Bob Lim",
-  "major": "Software Engineering", "intake_year": 2024, "avatar_url": null },
-  "content": "Count me in!", "created_at": "2026-12-06T09:00:00Z" }
+{
+  "id": 7,
+  "post_id": 12,
+  "author": {
+    "id": 2,
+    "username": "bob",
+    "display_name": "Bob Lim",
+    "avatar_url": null
+  },
+  "content": "Count me in!",
+  "created_at": "2026-12-06T09:00:00Z"
+}
 ```
 
 ### PROPOSED: `POST /api/posts/:id/comments` 🔒
@@ -294,24 +414,40 @@ Follow / unfollow. Idempotent. 200: `{ "following": true }`.
 "People you may know". Public. `limit` 1–10 (default 5). Users the viewer does not
 follow yet, never the viewer. 200: `{ "users": [ User, ... ] }`.
 
-### PROPOSED: Profile (used by `profile.html`)
-New columns on `users` (all optional): `bio` (≤ 300 characters), `study_year`
-(1–6), `hobbies` and `clubs` (lists of up to 10 short strings, each ≤ 40
-characters; e.g. a JSON column or two small tables). `major`, `intake_year` and
-`avatar_url` are the extra User fields above.
 
-**Profile object** = User (with the extra fields) plus:
-```json
-{
-  "id": 1, "username": "alice", "display_name": "Alice Tan",
-  "major": "Computer Science", "intake_year": 2023, "avatar_url": null, "followed_by_me": false,
-  "bio": "Coffee-powered CS student.", "study_year": 2,
-  "hobbies": ["Coding", "Bouldering"], "clubs": ["Computer Science Society"],
-  "follower_count": 2, "following_count": 2, "post_count": 1
-}
-```
-Empty fields are `null` (`bio`, `major`, `intake_year`, `study_year`, `avatar_url`)
-or `[]` (`hobbies`, `clubs`).
+### Profile (partially implemented; remaining features proposed)
+
+The backend currently supports the following profile fields:
+
+| Field | Description |
+|---|---|
+| `id` | User ID |
+| `username` | Registered username |
+| `display_name` | Registered display name |
+| `email` | Registered XMUM student email |
+| `avatar_url` | Uploaded profile avatar URL or `null` |
+| `bio` | User biography, maximum 500 characters |
+| `hobbies` | User hobbies as a string, maximum 500 characters |
+
+Implemented endpoints:
+- `GET /api/me` — retrieves the authenticated user's profile.
+- `PUT /api/profile` — updates bio and hobbies.
+- `POST /api/profile/avatar` — uploads or replaces the profile avatar.
+
+**Additional profile features are still proposed:**
+- `major` — derived from the first 3 letters of the XMUM email.
+- `intake_year` — derived from the first 4 digits after the first 3 letters of the XMUM email.
+- `study_year` — user's current year of study.
+- `clubs` — list of clubs joined.
+- `followed_by_me` — whether the viewer follows this user.
+- `follower_count` — number of followers.
+- `following_count` — number of users followed.
+- `post_count` — number of posts created.
+
+`major` and `intake_year` are derived by the frontend from the email; they are not separate database fields.
+
+The additional fields and public profile features have not yet been implemented in the backend.
+y
 
 #### PROPOSED: `GET /api/users/:id`
 Public. 200: Profile. 404 `User not found`. `followed_by_me` is `false` when logged out.
@@ -319,40 +455,6 @@ Public. 200: Profile. 404 `User not found`. `followed_by_me` is `false` when log
 #### PROPOSED: `GET /api/users/:id/posts?limit=20&before=<id>`
 Public. That user's normal posts (never confessions), newest first, same paging
 and Post shape as `GET /api/posts`. 200: `{ "posts": [ Post, ... ] }`. 404 `User not found`.
-
-#### PROPOSED: `PUT /api/me/profile` 🔒
-Replaces the logged-in user's editable fields. JSON body (the page always sends all of them):
-```json
-{ "display_name": "Alice Tan", "bio": "...", "major": "Computer Science",
-  "intake_year": 2023, "study_year": 2, "hobbies": ["Coding"], "clubs": ["Hiking Club"] }
-```
-Strings are trimmed; `""` and `null` clear a field. Duplicate list items are dropped.
-
-| Check (in this order) | Status | `error` |
-|---|---|---|
-| Valid token | 401 | `Not logged in` |
-| `display_name` is 1–100 bytes (same rule as register) | 400 | `Display name is required and must not exceed 100 characters` |
-| `bio` ≤ 300 characters | 400 | `Bio must be 300 characters or fewer` |
-| `major` ≤ 100 characters | 400 | `Major must be 100 characters or fewer` |
-| `intake_year` is `null` or an integer 2000–2100 | 400 | `Intake year must be between 2000 and 2100` |
-| `study_year` is `null` or an integer 1–6 | 400 | `Study year must be between 1 and 6` |
-| `hobbies`: ≤ 10 strings, each ≤ 40 characters | 400 | `Hobbies: up to 10, each up to 40 characters` |
-| `clubs`: ≤ 10 strings, each ≤ 40 characters | 400 | `Clubs: up to 10, each up to 40 characters` |
-
-200: the updated Profile.
-
-#### PROPOSED: `POST /api/me/avatar` 🔒
-`multipart/form-data` with one file field `avatar`. Replaces the profile picture.
-
-| Check (in this order) | Status | `error` |
-|---|---|---|
-| Valid token | 401 | `Not logged in` |
-| A file was sent in `avatar` | 400 | `Please choose a picture` |
-| Type is JPEG, PNG or WebP | 400 | `Picture must be JPEG, PNG or WebP` |
-| Size ≤ 2 MB | 413 | `Picture must be 2 MB or smaller` |
-
-200: `{ "avatar_url": "/uploads/avatar-1-1765400000000.png" }`. After this, every
-User/author object for this user should carry the new `avatar_url`.
 
 ### PROPOSED: images and post length
 - Accept `image/webp` in `POST /api/posts` (today: JPEG, PNG, GIF → WebP gets 400).
