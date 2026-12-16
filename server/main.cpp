@@ -328,20 +328,16 @@ bool validPassword(const std::string& password) {
     if (password.length() < 8) return false;
 
     bool hasNumber = false;
-    bool hasSpecial = false;
 
     for (unsigned char c : password) {
         if (std::isdigit(c)) {
             hasNumber = true;
         }
-
-        if (!std::isalnum(c) && !std::isspace(c)) {
-            hasSpecial = true;
-        }
     }
 
-    return hasNumber && hasSpecial;
+    return hasNumber;
 }
+
 
 // ===========================================================================
 // Route handlers
@@ -764,12 +760,8 @@ void handleCreateConfession(const httplib::Request& req, httplib::Response& res)
         ? ""
         : content.substr(first, last - first + 1);
 
-    // Count UTF-8 characters instead of bytes.
-    size_t chars = 0;
 
-    for (unsigned char c : content) {
-        if ((c & 0xC0) != 0x80) ++chars;
-    }
+    size_t chars = content.size();
 
     if (chars < 1 || chars > 500) {
         return sendError(res, 400, "Confession must be 1-500 characters");
