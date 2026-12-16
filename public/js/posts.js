@@ -94,7 +94,10 @@ async function toggleFollow(user, btn) {
 
 // ---- Post card -------------------------------------------------------------------
 export function authorLine(author) {
-  const { major, intake_year } = studentInfo(author);
+  // Your own posts: the server sends your email only to you, so use the stored one.
+  const self = me();
+  const email = author.email || (self && self.id === author.id ? self.email : undefined);
+  const { major, intake_year } = studentInfo({ ...author, email });
   const parts = [major, intake_year].filter((x) => x !== null && x !== undefined && x !== '');
   return parts.join(' · ');
 }

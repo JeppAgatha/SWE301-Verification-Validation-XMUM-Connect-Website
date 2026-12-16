@@ -1010,7 +1010,10 @@ a.post-author:hover, a.comment-author:hover, a.suggest-name:hover { color: var(-
 
 .profile-name { margin: 0.75rem 0 0; font-size: 1.5rem; overflow-wrap: anywhere; }
 .profile-username { margin: 0.125rem 0 0; }
-.profile-facts { margin: 0.5rem 0 0; color: var(--navy-700); font-weight: 600; }
+.profile-facts { display: flex; flex-wrap: wrap; gap: 0.5rem 1.75rem; margin: 0.75rem 0 0; }
+.profile-facts dt { color: var(--muted); font-size: 0.82rem; }
+.profile-facts dd { margin: 0.125rem 0 0; color: var(--navy-700); font-weight: 600; overflow-wrap: anywhere; }
+.profile-facts dd.is-unknown { color: var(--muted); font-weight: 400; font-style: italic; }
 .profile-bio { margin: 0.75rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .profile-bio.is-placeholder { color: var(--muted); font-style: italic; }
 
