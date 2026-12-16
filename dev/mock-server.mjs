@@ -14,6 +14,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -497,4 +498,10 @@ http.createServer(async (req, res) => {
     console.error(err);
     if (!res.headersSent) fail(res, err.status || 500, err.status ? err.message : 'Server error');
   }
-}).listen(PORT, '0.0.0.0', () => console.log(`Mock server: http://localhost:${PORT}  (demo users alice/bob; see README.md for the password)`));
+// 0.0.0.0: reachable from other devices on the same network (phones, laptops).
+}).listen(PORT, '0.0.0.0', () => {
+  console.log(`Mock server: http://localhost:${PORT}  (demo users alice/bob; see README.md for the password)`);
+  const lan = Object.values(os.networkInterfaces()).flat()
+    .filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => `http://${a.address}:${PORT}`);
+  if (lan.length) console.log(`On your network (other devices on the same Wi-Fi): ${lan.join('  ')}`);
+});
