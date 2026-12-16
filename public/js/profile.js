@@ -12,7 +12,7 @@ import {
   updateStoredUser, isMissingRoute,
 } from './api.js';
 import { renderNav } from './nav.js';
-import { avatar, refreshTimes, studentInfo } from './ui.js';
+import { avatar, refreshTimes, studentInfo, intakeLabel } from './ui.js';
 import {
   el, renderPost, followButton, onFollowChange, handleAuthError, profileUrl,
 } from './posts.js';
@@ -66,13 +66,29 @@ function setPageState(state, message = '') {
   if (state === 'error') $('profile-error-text').textContent = message;
 }
 
-function facts(p) {
-  const parts = [];
-  const { major, intake_year } = studentInfo(p);   // from the campus email on your own profile
-  if (major) parts.push(major);
-  if (intake_year) parts.push(`Intake ${intake_year}`);
-  if (p.study_year) parts.push(`Year ${p.study_year}`);
-  return parts.join(' · ');
+// Major, intake and year of study. On your own profile major and intake come
+// from your campus email (the server sends it only to you); for other people
+// only from `major` / `intake_year` if the server sends them (PROPOSED).
+function renderFacts(p) {
+  const email = p.email || (isMe() ? me().email : undefined);
+  const info = studentInfo({ ...p, email });
+  const rows = [
+    ['major', info.major],
+    ['intake', intakeLabel(info)],
+    ['study-year', p.study_year ? `Year ${p.study_year}` : ''],
+  ];
+  let shown = 0;
+  for (const [key, value] of rows) {
+    const dd = $(`profile-${key}`);
+    // Own profile: always show major and intake, "Not available" when unknown.
+    const show = !!value || (isMe() && key !== 'study-year');
+    dd.textContent = value || 'Not available';
+    dd.classList.toggle('is-unknown', !value);
+    $(`profile-${key}-row`).hidden = !show;
+    if (show) shown++;
+  }
+  $('profile-facts').hidden = !shown;
+  $('profile-facts-hint').hidden = !(isMe() && (!info.major || !info.intake_year));
 }
 
 function renderChips(listId, groupId, items, testid, emptyOwn) {
@@ -99,9 +115,7 @@ function renderProfile() {
   $('profile-name').textContent = p.display_name;
   $('profile-username').textContent = `@${p.username}`;
 
-  const f = facts(p);
-  $('profile-facts').textContent = f;
-  $('profile-facts').hidden = !f;
+  renderFacts(p);
 
   const bio = $('profile-bio');
   bio.textContent = p.bio || (isMe() ? 'Add a short bio so people know who you are.' : '');
@@ -148,6 +162,7 @@ async function loadProfile() {
     }
     try {
       profile = await fetchMe();
+      updateStoredUser({ email: profile.email });   // older sessions stored no email
     } catch (meErr) {
       if (handleAuthError(meErr)) return;
       setPageState('error', `Could not load this profile: ${meErr.message}`);
