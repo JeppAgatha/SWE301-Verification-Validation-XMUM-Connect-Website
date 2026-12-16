@@ -497,4 +497,4 @@ http.createServer(async (req, res) => {
     console.error(err);
     if (!res.headersSent) fail(res, err.status || 500, err.status ? err.message : 'Server error');
   }
-}).listen(PORT, () => console.log(`Mock server: http://localhost:${PORT}  (demo users alice/bob; see README.md for the password)`));
+}).listen(PORT, '0.0.0.0', () => console.log(`Mock server: http://localhost:${PORT}  (demo users alice/bob; see README.md for the password)`));

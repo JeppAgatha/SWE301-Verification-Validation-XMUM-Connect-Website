@@ -139,12 +139,25 @@ const PROGRAMMES = {
 };
 const STUDENT_ID_RE = /^([A-Za-z]{3})(\d{2})(\d{2})\d{3}@xmu\.edu\.my$/i;
 
+// -> { major, intake_year, intake_month } (each null when unknown)
 export function studentInfo(user) {
   const m = STUDENT_ID_RE.exec(user?.email || '');
   const code = m ? m[1].toUpperCase() : null;
   const month = m ? Number(m[3]) : 0;
+  const fromEmail = m && month >= 1 && month <= 12;
+  const intake_year = user?.intake_year || (fromEmail ? 2000 + Number(m[2]) : null);
   return {
     major: user?.major || (code ? PROGRAMMES[code] || code : null),
-    intake_year: user?.intake_year || (m && month >= 1 && month <= 12 ? 2000 + Number(m[2]) : null),
+    intake_year,
+    // The month only comes from the email, so only use it with the email's year.
+    intake_month: fromEmail && intake_year === 2000 + Number(m[2]) ? month : null,
   };
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+  'August', 'September', 'October', 'November', 'December'];
+// "September 2024", or just "2024" when the month is unknown.
+export function intakeLabel({ intake_year, intake_month }) {
+  if (!intake_year) return '';
+  return intake_month ? `${MONTHS[intake_month - 1]} ${intake_year}` : String(intake_year);
 }

@@ -11,7 +11,7 @@ import {
 const PAGE_SIZE = 20;
 const MAX_CHARS = 500;
 const NEAR_LIMIT = 450;                       // counter turns red from here (styling only)
-const MAX_IMAGE = 2 * 1024 * 1024;            // 2 MB, checked here before upload
+const MAX_IMAGE = 2 * 1000 * 1000;            // 2 MB, checked here before upload
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const POLL_MS = 45_000;
 
