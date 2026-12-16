@@ -43,9 +43,36 @@ works; each defect shows up only at a boundary value.
 
 ## Backend
 
-Seeded separately in `server/main.cpp` by the backend developer: add BE-1 and BE-2 here.
+Seeded by the backend developer in `server/main.cpp` (branch `induced-defect`,
+commit `a2dd2b3`, merged here). `dev/mock-server.mjs` copies both on this branch
+so they can also be seen with the mock.
 
 | ID | Feature | File | Line | Correct code | Seeded code |
 |---|---|---|---|---|---|
-| BE-1 | | `server/main.cpp` | | | |
-| BE-2 | | `server/main.cpp` | | | |
+| BE-1 | Registration | `server/main.cpp` (`validPassword`) | 338 | `return hasNumber && hasSpecial;` | `return hasNumber;` (special-character check removed) |
+| BE-2 | Anonymous (confessions) | `server/main.cpp` (`handleCreateConfession`) | 764 | count UTF-8 characters | `size_t chars = content.size();` (counts bytes) |
+
+### BE-1: password without a special character is accepted by the server
+
+- **Requirement:** a password needs at least 8 characters, 1 number and 1 special character.
+- **Defect:** the server only checks length and a number.
+- **How to reproduce:** the register page checks this itself, so send the request
+  directly, e.g. `POST /api/register` with password and confirm_password `Secret123`
+  (curl, Postman or the browser console).
+- **Expected:** 400 `Password must contain at least 8 characters, 1 number and 1 special character`.
+- **Actual:** 201, the account is created.
+- **Test technique:** API / server-side validation testing, equivalence partitioning
+  (password with and without a special character).
+
+### BE-2: confessions are limited to 500 bytes instead of 500 characters
+
+- **Requirement:** a confession is 1–500 characters.
+- **Defect:** the server counts bytes. ASCII letters are 1 byte, but Chinese
+  characters are 3 bytes and most emoji 4.
+- **How to reproduce:** log in, open Confessions and post 200 Chinese characters
+  (e.g. `我` 200 times). The page counter shows `200 / 500`.
+- **Expected:** the confession is posted.
+- **Actual:** `Confession must be 1-500 characters`. English confessions of up to
+  500 letters work normally.
+- **Test technique:** equivalence partitioning on character type (ASCII vs
+  multi-byte), boundary value analysis at 500.

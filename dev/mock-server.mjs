@@ -199,7 +199,8 @@ function registrationError(b) {
   if (!/^[A-Za-z]{3}[0-9]{7}@xmu\.edu\.my$/i.test(b.email)) return 'Please enter a valid email address';
   const p = b.password;
   // Server: >= 8 bytes, a digit, and a byte that is neither alphanumeric nor whitespace (non-ASCII counts).
-  if (Buffer.byteLength(p) < 8 || !/[0-9]/.test(p) || !/[^A-Za-z0-9 \t\n\v\f\r]/.test(p))
+  // BE-1 (induced-defects branch): mirrors server/main.cpp, no special-character check.
+  if (Buffer.byteLength(p) < 8 || !/[0-9]/.test(p))
     return 'Password must contain at least 8 characters, 1 number and 1 special character';
   if (p !== b.confirm_password) return 'Passwords do not match';
   return null;
@@ -463,7 +464,7 @@ async function handleApi(req, res, url) {
     const body = await readJsonObject(req);
     if (!body || typeof body.content !== 'string') return fail(res, 400, 'Confession content is required');
     const content = trimServer(body.content);
-    const n = charCount(content);
+    const n = Buffer.byteLength(content); // BE-2 (induced-defects branch): mirrors server/main.cpp, bytes not characters
     if (n < 1 || n > 500) return fail(res, 400, 'Confession must be 1-500 characters');
     const user = currentUser(req);
     if (!user) return fail(res, 401, 'Not logged in');
