@@ -4,7 +4,7 @@
 import {
   getUser, deletePost, likePost, unlikePost, listComments, addComment, followUser, unfollowUser,
 } from './api.js';
-import { avatar, icon, timeEl, toast } from './ui.js';
+import { avatar, icon, timeEl, toast, studentInfo } from './ui.js';
 
 const MAX_COMMENT = 500;
 const FADE_MS = 200;
@@ -94,7 +94,8 @@ async function toggleFollow(user, btn) {
 
 // ---- Post card -------------------------------------------------------------------
 export function authorLine(author) {
-  const parts = [author.major, author.intake_year].filter((x) => x !== null && x !== undefined && x !== '');
+  const { major, intake_year } = studentInfo(author);
+  const parts = [major, intake_year].filter((x) => x !== null && x !== undefined && x !== '');
   return parts.join(' · ');
 }
 

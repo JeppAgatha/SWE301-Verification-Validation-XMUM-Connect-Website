@@ -52,7 +52,7 @@
               <label id="avatar-label" class="avatar-edit" hidden>
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><path d="M12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/></svg>
                 <span class="sr-only">Change profile picture (JPEG, PNG or WebP, up to 2 MB)</span>
-                <input type="file" id="avatar-input" name="avatar" accept="image/jpeg,image/png,image/webp">
+                <input type="file" id="avatar-input" name="avatar" accept="image/jpeg,image/png,image/gif">
               </label>
             </div>
             <div id="profile-actions" class="profile-actions">
@@ -89,34 +89,13 @@
         <form id="profile-form" class="dialog-form" novalidate>
           <h2 id="edit-title" class="dialog-title">Edit profile</h2>
 
-          <label for="edit-display-name">Display name</label>
-          <input type="text" id="edit-display-name" name="display_name" maxlength="100" autocomplete="name" required>
-
           <label for="edit-bio">Bio</label>
-          <textarea id="edit-bio" name="bio" maxlength="300" rows="3" aria-describedby="edit-bio-count"></textarea>
-          <p id="edit-bio-count" class="hint" aria-live="polite">0 / 300</p>
-
-          <label for="edit-major">Major</label>
-          <input type="text" id="edit-major" name="major" maxlength="100" placeholder="e.g. Software Engineering">
-
-          <div class="dialog-grid">
-            <div class="field">
-              <label for="edit-intake-year">Intake year</label>
-              <select id="edit-intake-year" name="intake_year"></select>
-            </div>
-            <div class="field">
-              <label for="edit-study-year">Study year</label>
-              <select id="edit-study-year" name="study_year"></select>
-            </div>
-          </div>
+          <textarea id="edit-bio" name="bio" maxlength="500" rows="4" aria-describedby="edit-bio-count"></textarea>
+          <p id="edit-bio-count" class="hint" aria-live="polite">0 / 500</p>
 
           <label for="edit-hobbies">Hobbies</label>
-          <input type="text" id="edit-hobbies" name="hobbies" aria-describedby="edit-hobbies-hint" placeholder="e.g. Badminton, Photography">
-          <p id="edit-hobbies-hint" class="hint">Separate with commas. Up to 10, each up to 40 characters.</p>
-
-          <label for="edit-clubs">Clubs</label>
-          <input type="text" id="edit-clubs" name="clubs" aria-describedby="edit-clubs-hint" placeholder="e.g. Computer Science Society">
-          <p id="edit-clubs-hint" class="hint">Separate with commas. Up to 10, each up to 40 characters.</p>
+          <input type="text" id="edit-hobbies" name="hobbies" maxlength="500" aria-describedby="edit-hobbies-hint" placeholder="e.g. Badminton, Photography">
+          <p id="edit-hobbies-hint" class="hint">Separate with commas. Up to 500 characters.</p>
 
           <p id="profile-form-error" class="error" role="alert" hidden></p>
 
@@ -166,10 +145,6 @@
           <li>Confessions are never linked to your profile.</li>
         </ul>
       </section>
-      <footer class="side-footer">
-        <p>XMUM Connect · SWE301 group project</p>
-        <p>Made by students, for students.</p>
-      </footer>
     </aside>
   </div>
 

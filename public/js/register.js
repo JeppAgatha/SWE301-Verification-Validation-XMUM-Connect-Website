@@ -18,10 +18,9 @@ const field = {
 // the server checks everything again and its message wins.
 const USERNAME_RE = /^[A-Za-z0-9]{3,30}$/;
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
-// Campus email = student ID + @xmu.edu.my, e.g. SWE2409151@xmu.edu.my
-// (programme letters, then digits; any letter case). Stricter than the server
-// today: see "PROPOSED: campus email only" in docs/api.md.
-const CAMPUS_EMAIL_RE = /^[A-Za-z]+[0-9]+@xmu\.edu\.my$/i;
+// Campus email = student ID + @xmu.edu.my, e.g. SWE2409151@xmu.edu.my:
+// 3 letters, then 7 digits, any letter case. Same rule as the server.
+const CAMPUS_EMAIL_RE = /^[A-Za-z]{3}[0-9]{7}@xmu\.edu\.my$/i;
 const byteLength = (s) => new TextEncoder().encode(s).length;
 
 // Returns { fieldName: message } for every problem found ({} means the form is valid).
@@ -39,7 +38,7 @@ function checkForm(v) {
   if (!EMAIL_RE.test(v.email))
     errors.email = 'Please enter a valid email address.';
   else if (!CAMPUS_EMAIL_RE.test(v.email))
-    errors.email = 'Please use your campus email: your student ID followed by @xmu.edu.my (e.g. SWE2409151@xmu.edu.my).';
+    errors.email = 'Please use your campus email: your student ID (3 letters and 7 digits) followed by @xmu.edu.my (e.g. SWE2409151@xmu.edu.my).';
 
   const p = v.password;
   if (p.length < 8 || !/[0-9]/.test(p) || !/[^A-Za-z0-9\s]/.test(p))

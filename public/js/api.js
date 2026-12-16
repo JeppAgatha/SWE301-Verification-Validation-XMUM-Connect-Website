@@ -127,24 +127,30 @@ export function listConfessions({ limit = 20, before } = {}) {
 }
 export const createConfession = (content) => api('POST', '/api/confessions', { content });
 
-// ---- PROPOSED: profiles ------------------------------------------------------
+// ---- Profiles ----------------------------------------------------------------
 
-// -> Profile (docs/api.md, "PROPOSED: Profile")
+// Real (server/main.cpp). Both fields are required strings, up to 500 characters
+// each; '' clears one. -> the updated User (with email, avatar_url, bio, hobbies)
+export const updateProfile = ({ bio, hobbies }) => api('PUT', '/api/profile', { bio, hobbies });
+
+// Real. JPEG, PNG or GIF up to 5 MB, sent as the multipart field "image".
+// -> the updated User, including the new avatar_url
+export function uploadAvatar(file) {
+  const form = new FormData();
+  form.append('image', file);
+  return api('POST', '/api/profile/avatar', form);
+}
+
+// PROPOSED (docs/api.md): someone's public profile -> Profile
 export const getProfile = (id) => api('GET', `/api/users/${id}`);
 
-// -> { posts: [...] }: one user's posts, newest first
+// PROPOSED: one user's posts, newest first -> { posts: [...] }
 export function listUserPosts(id, { limit = 20, before } = {}) {
   const params = new URLSearchParams({ limit });
   if (before) params.set('before', before);
   return api('GET', `/api/users/${id}/posts?${params}`);
 }
 
-// fields: { display_name, bio, major, intake_year, study_year, hobbies, clubs } -> Profile
-export const updateProfile = (fields) => api('PUT', '/api/me/profile', fields);
-
-// -> { avatar_url }
-export function uploadAvatar(file) {
-  const form = new FormData();
-  form.append('avatar', file);
-  return api('POST', '/api/me/avatar', form);
-}
+// True when the server has no such route at all (404 "Not found"), as opposed
+// to a 404 about a missing record such as "User not found".
+export const isMissingRoute = (err) => err.status === 404 && err.message === 'Not found';

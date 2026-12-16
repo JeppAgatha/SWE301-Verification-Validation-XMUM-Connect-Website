@@ -110,7 +110,7 @@ All five fields must be present and must be strings. The server checks them in t
 | Body is not a JSON object, or a field is missing or not a string | 400 | `All registration fields are required` |
 | `username` matches `^[A-Za-z0-9]{3,30}$` (not trimmed) | 400 | `Username must be 3-30 characters and contain only letters and numbers` |
 | `display_name` is 1–100 **bytes** (UTF-8) | 400 | `Display name is required and must not exceed 100 characters` |
-| `email` matches `^[A-Za-z]{3}[0-9]{7}@xmu\.edu\.my$` (case-insensitive) | 400 | Invalid XMUM student email format |
+| `email` matches `^[A-Za-z]{3}[0-9]{7}@xmu\.edu\.my$` (case-insensitive) | 400 | `Please enter a valid email address` |
 | `password` is at least 8 bytes, has a digit and has a character that is not a letter, digit or space | 400 | `Password must contain at least 8 characters, 1 number and 1 special character` |
 | `password` equals `confirm_password` | 400 | `Passwords do not match` |
 | Username not taken (case-insensitive) | 409 | `Username is already taken` |
@@ -183,9 +183,14 @@ Both fields are required and must be strings.
 | Bio or hobbies exceeds 500 characters | 400 | `Bio and hobbies must not exceed 500 characters` |
 | User is not authenticated | 401 | `Not logged in` |
 
-Empty strings are allowed to clear the bio or hobbies.
+Empty strings are allowed to clear the bio or hobbies. Values are stored as sent
+(not trimmed); length is counted in characters, not bytes. The body is checked
+**before** the login, so a logged-out request with a bad body gets 400, not 401.
 
 200: returns the updated `User` object.
+
+The frontend sends `hobbies` as one comma-separated string (`"Badminton, Cooking"`)
+and shows it as chips.
 
 ### `POST /api/profile/avatar` 🔒
 Uploads or replaces the authenticated user's profile avatar.
@@ -213,6 +218,11 @@ Request: `multipart/form-data`
 200: returns the updated `User` object, including the new `avatar_url`.
 
 The image file is saved in `public/uploads/avatars/`. The database stores its URL path, for example `/uploads/avatars/example.jpg`.
+
+⚠️ The server does not create `public/uploads/avatars/`, and `.gitignore` ignores
+everything in `public/uploads/` except `.gitkeep`, so on a fresh clone every upload
+fails with 500 `Could not save avatar` until the folder exists (ask backend to
+create it at start-up, or to keep it with its own `.gitkeep`).
 
 ### `GET /api/posts`
 Lists all posts, newest first (by `id`, descending). **Public**: no login needed, never returns 401.
@@ -345,6 +355,17 @@ The following additional fields are not yet implemented in the backend:
 
 `major` and `intake_year` are derived by the frontend and do not require separate database columns.
 
+⚠️ The frontend can only derive them where it has an email, and the server only
+sends the email of the signed-in user (`/api/me`, login, profile updates). For
+everyone else (post authors, other profiles, suggestions) there is nothing to
+derive from. **PROPOSED:** the server includes `major` and `intake_year` in public
+user objects, worked out from the email on the server. The frontend shows them
+when present and otherwise derives them itself.
+
+How the frontend derives them from `SWE2409151@xmu.edu.my`: programme code `SWE`
+(shown as "Software Engineering"; unknown codes are shown as the code), then
+`24` `09` = intake September 2024, so `intake_year` is the number `2024`.
+
 `followed_by_me` requires the follow feature to be implemented.
 
 
@@ -374,7 +395,6 @@ The following additional fields are not yet implemented in the backend:
 
 These additional fields are not yet implemented.
 They require likes and comments functionality.
-```
 
 ### PROPOSED: `GET /api/posts?feed=following` 🔒
 Same as `GET /api/posts` (same `limit`/`before` paging, newest first) but only
@@ -447,18 +467,33 @@ Implemented endpoints:
 `major` and `intake_year` are derived by the frontend from the email; they are not separate database fields.
 
 The additional fields and public profile features have not yet been implemented in the backend.
-y
 
 #### PROPOSED: `GET /api/users/:id`
 Public. 200: Profile. 404 `User not found`. `followed_by_me` is `false` when logged out.
 
+Profile = the public User fields (no email) plus:
+```json
+{
+  "id": 2, "username": "bob", "display_name": "Bob Lim", "avatar_url": null,
+  "bio": "Badminton most evenings.", "hobbies": "Badminton, Cooking",
+  "major": "Software Engineering", "intake_year": 2024,
+  "study_year": 1, "clubs": ["Badminton Club"],
+  "followed_by_me": false, "follower_count": 2, "following_count": 1, "post_count": 2
+}
+```
+Until this exists, the profile page fills **your own** profile from `GET /api/me`
+(no counts) and shows "not available yet" for other people's profiles.
+`study_year` and `clubs` cannot be edited yet: `PUT /api/profile` only saves
+`bio` and `hobbies`.
+
 #### PROPOSED: `GET /api/users/:id/posts?limit=20&before=<id>`
 Public. That user's normal posts (never confessions), newest first, same paging
 and Post shape as `GET /api/posts`. 200: `{ "posts": [ Post, ... ] }`. 404 `User not found`.
+Until this exists, the profile page says posts can't be listed on profiles yet.
 
 ### PROPOSED: images and post length
 - Accept `image/webp` in `POST /api/posts` (today: JPEG, PNG, GIF → WebP gets 400).
-- The frontend now limits posts to **500** characters and images to **2 MB**
-  (JPEG, PNG or WebP). The server's 1000 / 5 MB limits still apply and are
+- The frontend now limits posts to **500** characters and post images to **2 MB**
+  (JPEG, PNG or WebP). Profile pictures follow the server exactly (JPEG, PNG or GIF, 5 MB). The server's 1000 / 5 MB limits still apply and are
   looser, so nothing breaks; lowering them on the server would make the rule
   hold for every client (ask backend).

@@ -127,3 +127,24 @@ export function initPasswordToggles(root = document) {
 }
 
 initPasswordToggles();
+
+// ---- Programme and intake ------------------------------------------------------
+// A campus email is the student ID + @xmu.edu.my, e.g. SWE2409151: programme
+// code SWE, then YYMM of the intake (24 09 = September 2024), then a number.
+// The server only sends an email for the signed-in user, so for other people
+// this uses `major` / `intake_year` if the server provides them (PROPOSED).
+// Add programme codes here as you learn them; unknown codes are shown as is.
+const PROGRAMMES = {
+  SWE: 'Software Engineering',
+};
+const STUDENT_ID_RE = /^([A-Za-z]{3})(\d{2})(\d{2})\d{3}@xmu\.edu\.my$/i;
+
+export function studentInfo(user) {
+  const m = STUDENT_ID_RE.exec(user?.email || '');
+  const code = m ? m[1].toUpperCase() : null;
+  const month = m ? Number(m[3]) : 0;
+  return {
+    major: user?.major || (code ? PROGRAMMES[code] || code : null),
+    intake_year: user?.intake_year || (m && month >= 1 && month <= 12 ? 2000 + Number(m[2]) : null),
+  };
+}

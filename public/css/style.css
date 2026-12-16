@@ -948,8 +948,6 @@ a.post-author:hover, a.comment-author:hover, a.suggest-name:hover { color: var(-
 #suggestion-status { margin: 0; }
 .rules-list { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; }
 .rules-list li + li { margin-top: 0.375rem; }
-.side-footer { padding: 0 0.5rem; color: var(--muted); font-size: 0.78rem; }
-.side-footer p { margin: 0 0 0.25rem; }
 
 /* Toast (e.g. "Could not like the post" after a rollback) */
 .toast {
