@@ -17,6 +17,8 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 #include <mysqlx/xdevapi.h>
+#define STB_IMAGE_IMPLEMENTATION
+#include "image_validation.h"
 #include <cstdlib>
 #include <memory>
 #include <vector>
@@ -44,7 +46,8 @@ static const char* DB_USER = "xmum_app";
 static const char* PUBLIC_DIR = "./public";
 static const char* UPLOAD_DIR = "./public/uploads";
 static const char* AVATAR_UPLOAD_DIR = "./public/uploads/avatars";
-static const size_t MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+static const size_t MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+static const size_t MAX_POST_IMAGE_BYTES = MAX_IMAGE_BYTES;
 static const int PORT = 8080;
 
 // ===========================================================================
@@ -150,7 +153,9 @@ struct Stmt {
                     result = statement.bind(params[0]).execute();
                     break;
                 case 2:
-                    result = statement.bind(params[0], params[1]).execute();
+                    result = statement.bind(
+                        params[0], params[1]
+                    ).execute();
                     break;
                 case 3:
                     result = statement.bind(
@@ -160,6 +165,24 @@ struct Stmt {
                 case 4:
                     result = statement.bind(
                         params[0], params[1], params[2], params[3]
+                    ).execute();
+                    break;
+                case 5:
+                    result = statement.bind(
+                        params[0], params[1], params[2], params[3],
+                        params[4]
+                    ).execute();
+                    break;
+                case 6:
+                    result = statement.bind(
+                        params[0], params[1], params[2], params[3],
+                        params[4], params[5]
+                    ).execute();
+                    break;
+                case 7:
+                    result = statement.bind(
+                        params[0], params[1], params[2], params[3],
+                        params[4], params[5], params[6]
                     ).execute();
                     break;
                 default:
@@ -185,6 +208,24 @@ struct Stmt {
         return row[i].get<std::string>();
     }
 
+    json colJsonArray(int i) {
+        if (row[i].isNull()) {
+            return json::array();
+        }
+
+        json value = json::parse(
+            row[i].get<std::string>(),
+            nullptr,
+            false
+        );
+
+        if (value.is_discarded() || !value.is_array()) {
+            return json::array();
+        }
+
+        return value;
+    }
+
     bool colNull(int i) {
         return row[i].isNull();
     }
@@ -203,6 +244,10 @@ struct User {
     std::optional<std::string> avatarUrl;
     std::optional<std::string> bio;
     std::optional<std::string> hobbies;
+    std::optional<std::string> faculty;
+    std::optional<std::string> major;
+    std::optional<int> studyYear;
+    json clubs = json::array();
 };
 
 json userJson(const User& u) {
@@ -213,7 +258,11 @@ json userJson(const User& u) {
         {"email", u.email},
         {"avatar_url", u.avatarUrl ? json(*u.avatarUrl) : json(nullptr)},
         {"bio", u.bio ? json(*u.bio) : json(nullptr)},
-        {"hobbies", u.hobbies ? json(*u.hobbies) : json(nullptr)}
+        {"hobbies", u.hobbies ? json(*u.hobbies) : json(nullptr)},
+        {"faculty", u.faculty ? json(*u.faculty) : json(nullptr)},
+        {"major", u.major ? json(*u.major) : json(nullptr)},
+        {"study_year", u.studyYear ? json(*u.studyYear) : json(nullptr)},
+        {"clubs", u.clubs}
     };
 }
 
@@ -262,7 +311,8 @@ std::optional<User> currentUser(const httplib::Request& req) {
     std::string token = bearerToken(req);
     if (token.empty()) return std::nullopt;
     Stmt st("SELECT u.id, u.username, u.display_name, u.email, "
-        "u.avatar_url, u.bio, u.hobbies "
+        "u.avatar_url, u.bio, u.hobbies, u.faculty, u.major, u.study_year, "
+        "CAST(u.clubs AS CHAR) AS clubs "
         "FROM sessions s JOIN users u ON u.id = s.user_id "
         "WHERE s.token = ? AND s.expires_at > UTC_TIMESTAMP()");
     st.bind(1, token);
@@ -274,7 +324,11 @@ std::optional<User> currentUser(const httplib::Request& req) {
         st.colText(3),
         st.colNull(4) ? std::nullopt : std::optional<std::string>(st.colText(4)),
         st.colNull(5) ? std::nullopt : std::optional<std::string>(st.colText(5)),
-        st.colNull(6) ? std::nullopt : std::optional<std::string>(st.colText(6))
+        st.colNull(6) ? std::nullopt : std::optional<std::string>(st.colText(6)),
+        st.colNull(7) ? std::nullopt : std::optional<std::string>(st.colText(7)),
+        st.colNull(8) ? std::nullopt : std::optional<std::string>(st.colText(8)),
+        st.colNull(9) ? std::nullopt : std::optional<int>(st.colInt(9)),
+        st.colJsonArray(10)
     };
 }
 
@@ -432,6 +486,9 @@ void handleRegister(const httplib::Request& req, httplib::Response& res) {
         email,
         std::nullopt,
         std::nullopt,
+        std::nullopt,
+        std::nullopt,
+        std::nullopt,
         std::nullopt
     };
 
@@ -450,7 +507,8 @@ void handleLogin(const httplib::Request& req, httplib::Response& res) {
     std::lock_guard<std::mutex> lock(dbMutex);
     Stmt st(
         "SELECT id, username, display_name, password_hash, email, "
-        "avatar_url, bio, hobbies "
+        "avatar_url, bio, hobbies, faculty, major, study_year, "
+        "CAST(clubs AS CHAR) AS clubs  "
         "FROM users WHERE username = ?"
     );
     st.bind(1, body["username"].get<std::string>());
@@ -464,7 +522,11 @@ void handleLogin(const httplib::Request& req, httplib::Response& res) {
         st.colText(4),
         st.colNull(5) ? std::nullopt : std::optional<std::string>(st.colText(5)),
         st.colNull(6) ? std::nullopt : std::optional<std::string>(st.colText(6)),
-        st.colNull(7) ? std::nullopt : std::optional<std::string>(st.colText(7))
+        st.colNull(7) ? std::nullopt : std::optional<std::string>(st.colText(7)),
+        st.colNull(8) ? std::nullopt : std::optional<std::string>(st.colText(8)),
+        st.colNull(9) ? std::nullopt : std::optional<std::string>(st.colText(9)),
+        st.colNull(10) ? std::nullopt : std::optional<int>(st.colInt(10)),
+        st.colJsonArray(11)
     };
     std::string token = randomHex(16);
         Stmt ins("INSERT INTO sessions (token, user_id, expires_at) "
@@ -487,7 +549,9 @@ void handleMe(const httplib::Request& req, httplib::Response& res) {
     sendJson(res, 200, userJson(*user));
 }
 
+
 void handleUpdateProfile(const httplib::Request& req, httplib::Response& res) {
+
     json body = json::parse(req.body, nullptr, false);
 
     if (body.is_discarded() || !body.is_object())
@@ -511,21 +575,141 @@ void handleUpdateProfile(const httplib::Request& req, httplib::Response& res) {
     if (countCharacters(bio) > 500 || countCharacters(hobbies) > 500)
         return sendError(res, 400, "Bio and hobbies must not exceed 500 characters");
 
+    // Validate optional faculty.
+    if (body.contains("faculty") &&
+        !body["faculty"].is_null() &&
+        !body["faculty"].is_string())
+        return sendError(res, 400, "Faculty must be a string or null");
+
+    // Validate optional major.
+    if (body.contains("major") &&
+        !body["major"].is_null() &&
+        !body["major"].is_string())
+        return sendError(res, 400, "Major must be a string or null");
+
+    if (body.contains("faculty") && body["faculty"].is_string() &&
+        countCharacters(body["faculty"].get<std::string>()) > 100)
+        return sendError(res, 400, "Faculty must not exceed 100 characters");
+
+    if (body.contains("major") && body["major"].is_string() &&
+        countCharacters(body["major"].get<std::string>()) > 100)
+        return sendError(res, 400, "Major must not exceed 100 characters");
+
+    // Validate optional year of study.
+    if (body.contains("study_year") &&
+        !body["study_year"].is_null() &&
+        !body["study_year"].is_number_integer())
+        return sendError(res, 400, "Study year must be an integer or null");
+
+    if (body.contains("study_year") &&
+        body["study_year"].is_number_integer()) {
+        long long year = body["study_year"].get<long long>();
+
+        if (year < 0 || year > 255)
+            return sendError(res, 400, "Study year is outside the supported range");
+    }
+
+    // Validate optional club affiliations.
+    json requestedClubs = json::array();
+
+    if (body.contains("clubs")) {
+        if (!body["clubs"].is_array()) {
+            return sendError(res, 400, "Clubs must be an array of strings");
+        }
+
+        for (const auto& club : body["clubs"]) {
+            if (!club.is_string()) {
+                return sendError(res, 400, "Each club must be a string");
+            }
+
+            std::string name = club.get<std::string>();
+
+            // Remove whitespace from the beginning and end.
+            size_t start = name.find_first_not_of(" \t\n\r");
+            size_t end = name.find_last_not_of(" \t\n\r");
+
+            if (start == std::string::npos) {
+                return sendError(res, 400, "Club name cannot be empty");
+            }
+
+            name = name.substr(start, end - start + 1);
+            requestedClubs.push_back(name);
+
+            if (countCharacters(name) > 100) {
+                return sendError(res, 400, "Club name must not exceed 100 characters");
+            }
+        }
+    }
+
     std::lock_guard<std::mutex> lock(dbMutex);
 
     auto user = currentUser(req);
     if (!user) return sendError(res, 401, "Not logged in");
 
-    Stmt st("UPDATE users SET bio = ?, hobbies = ? WHERE id = ?");
+    // Preserve existing values when academic fields are omitted.
+    std::optional<std::string> faculty = user->faculty;
+    std::optional<std::string> major = user->major;
+    std::optional<int> studyYear = user->studyYear;
+    json clubs = user->clubs;
+
+    if (body.contains("faculty")) {
+        if (body["faculty"].is_null() ||
+            (body["faculty"].is_string() && body["faculty"].get<std::string>().empty())) {
+            faculty = std::nullopt;
+        } else {
+            faculty = body["faculty"].get<std::string>();
+        }
+    }
+
+    if (body.contains("major")) {
+        if (body["major"].is_null() ||
+            (body["major"].is_string() && body["major"].get<std::string>().empty())) {
+            major = std::nullopt;
+        } else {
+            major = body["major"].get<std::string>();
+        }
+    }
+
+    if (body.contains("study_year")) {
+        if (body["study_year"].is_null()) {
+            studyYear = std::nullopt;
+        } else {
+            studyYear = body["study_year"].get<int>();
+        }
+    }
+
+    if (body.contains("clubs")) {
+        clubs = requestedClubs;
+    }
+
+    Stmt st(
+        "UPDATE users SET bio = ?, hobbies = ?, faculty = ?, "
+        "major = ?, study_year = ?, clubs = CAST(? AS JSON) "
+        "WHERE id = ?"
+    );
+
     st.bind(1, bio)
-      .bind(2, hobbies)
-      .bind(3, user->id)
-      .step();
+      .bind(2, hobbies);
+
+    if (faculty) st.bind(3, *faculty);
+    else st.bindNull(3);
+
+    if (major) st.bind(4, *major);
+    else st.bindNull(4);
+
+    if (studyYear) st.bind(5, *studyYear);
+    else st.bindNull(5);
+
+    st.bind(6, clubs.dump())
+    .bind(7, user->id)
+    .step();
 
     Stmt updated(
-        "SELECT id, username, display_name, email, avatar_url, bio, hobbies "
+        "SELECT id, username, display_name, email, avatar_url, bio, "
+        "hobbies, faculty, major, study_year, CAST(clubs AS CHAR) AS clubs "
         "FROM users WHERE id = ?"
     );
+
     updated.bind(1, user->id);
     updated.step();
 
@@ -536,12 +720,15 @@ void handleUpdateProfile(const httplib::Request& req, httplib::Response& res) {
         updated.colText(3),
         updated.colNull(4) ? std::nullopt : std::optional<std::string>(updated.colText(4)),
         updated.colNull(5) ? std::nullopt : std::optional<std::string>(updated.colText(5)),
-        updated.colNull(6) ? std::nullopt : std::optional<std::string>(updated.colText(6))
+        updated.colNull(6) ? std::nullopt : std::optional<std::string>(updated.colText(6)),
+        updated.colNull(7) ? std::nullopt : std::optional<std::string>(updated.colText(7)),
+        updated.colNull(8) ? std::nullopt : std::optional<std::string>(updated.colText(8)),
+        updated.colNull(9) ? std::nullopt : std::optional<int>(updated.colInt(9)),
+        updated.colJsonArray(10)
     };
 
     sendJson(res, 200, userJson(updatedUser));
 }
-
 
 void handleUploadAvatar(const httplib::Request& req, httplib::Response& res) {
     if (!req.is_multipart_form_data())
@@ -559,11 +746,17 @@ void handleUploadAvatar(const httplib::Request& req, httplib::Response& res) {
 
     if (img.content_type == "image/jpeg") ext = ".jpg";
     else if (img.content_type == "image/png") ext = ".png";
+    else if (img.content_type == "image/webp") ext = ".webp";
     else if (img.content_type == "image/gif") ext = ".gif";
-    else return sendError(res, 400, "Avatar must be JPEG, PNG or GIF");
+    else return sendError(res, 400, "Avatar must be JPEG, PNG, WebP or GIF");
 
     if (img.content.size() > MAX_IMAGE_BYTES)
-        return sendError(res, 413, "Avatar must be 5 MB or smaller");
+        return sendError(res, 413, "Avatar must be 2 MB or smaller");
+
+    if (!image_validation::matchesContentType(img.content, img.content_type))
+        return sendError(
+            res, 400, "Avatar content is not a valid JPEG, PNG, WebP or GIF"
+        );
 
     std::lock_guard<std::mutex> lock(dbMutex);
 
@@ -596,9 +789,9 @@ void handleUploadAvatar(const httplib::Request& req, httplib::Response& res) {
     st.bind(1, imageUrl)
       .bind(2, user->id)
       .step();
-
     Stmt updated(
-        "SELECT id, username, display_name, email, avatar_url, bio, hobbies "
+        "SELECT id, username, display_name, email, avatar_url, bio, "
+        "hobbies, faculty, major, study_year, CAST(clubs AS CHAR) AS clubs "
         "FROM users WHERE id = ?"
     );
     updated.bind(1, user->id);
@@ -611,7 +804,11 @@ void handleUploadAvatar(const httplib::Request& req, httplib::Response& res) {
         updated.colText(3),
         updated.colNull(4) ? std::nullopt : std::optional<std::string>(updated.colText(4)),
         updated.colNull(5) ? std::nullopt : std::optional<std::string>(updated.colText(5)),
-        updated.colNull(6) ? std::nullopt : std::optional<std::string>(updated.colText(6))
+        updated.colNull(6) ? std::nullopt : std::optional<std::string>(updated.colText(6)),
+        updated.colNull(7) ? std::nullopt : std::optional<std::string>(updated.colText(7)),
+        updated.colNull(8) ? std::nullopt : std::optional<std::string>(updated.colText(8)),
+        updated.colNull(9) ? std::nullopt : std::optional<int>(updated.colInt(9)),
+        updated.colJsonArray(10)
     };
 
     sendJson(res, 200, userJson(updatedUser));
@@ -653,7 +850,7 @@ void handleCreatePost(const httplib::Request& req, httplib::Response& res) {
     // Count UTF-8 characters, not bytes
     size_t chars = 0;
     for (unsigned char c : content) if ((c & 0xC0) != 0x80) ++chars;
-    if (chars < 1 || chars > 1000) return sendError(res, 400, "Post must be 1-1000 characters");
+    if (chars < 1 || chars > 500) return sendError(res, 400, "Post must be 1-500 characters");
 
     std::string imageUrl;
     if (req.has_file("image") && !req.get_file_value("image").filename.empty()) {
@@ -661,9 +858,17 @@ void handleCreatePost(const httplib::Request& req, httplib::Response& res) {
         std::string ext;
         if (img.content_type == "image/jpeg") ext = ".jpg";
         else if (img.content_type == "image/png") ext = ".png";
+        else if (img.content_type == "image/webp") ext = ".webp";
         else if (img.content_type == "image/gif") ext = ".gif";
-        else return sendError(res, 400, "Image must be JPEG, PNG or GIF");
-        if (img.content.size() > MAX_IMAGE_BYTES) return sendError(res, 413, "Image must be 5 MB or smaller");
+        else return sendError(res, 400, "Image must be JPEG, PNG, WebP or GIF");
+        if (img.content.size() > MAX_POST_IMAGE_BYTES)
+            return sendError(res, 400, "Image must be 2 MB or smaller");
+        if (img.content.empty())
+            return sendError(res, 400, "Image content is empty");
+        if (!image_validation::matchesContentType(img.content, img.content_type))
+            return sendError(
+                res, 400, "Image content is not a valid JPEG, PNG, WebP or GIF"
+            );
 
         auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::system_clock::now().time_since_epoch()).count();
@@ -687,6 +892,157 @@ void handleCreatePost(const httplib::Request& req, httplib::Response& res) {
     Stmt st(sql.c_str());
     st.bind(1, static_cast<long long>(ins.lastInsertId()));    st.step();
     sendJson(res, 201, postJson(st));
+}
+
+void handleUpdatePost(const httplib::Request& req, httplib::Response& res) {
+    long long id = std::stoll(req.matches[1]);
+
+    json body = json::parse(req.body, nullptr, false);
+    if (body.is_discarded() || !body.is_object())
+        return sendError(res, 400, "Invalid JSON");
+    if (!body.contains("content") || !body["content"].is_string())
+        return sendError(res, 400, "Post content is required");
+
+    std::string content = body["content"].get<std::string>();
+    auto first = content.find_first_not_of(" \t\r\n");
+    auto last = content.find_last_not_of(" \t\r\n");
+    content = first == std::string::npos ? "" : content.substr(first, last - first + 1);
+
+    size_t chars = 0;
+    for (unsigned char c : content) if ((c & 0xC0) != 0x80) ++chars;
+    if (chars < 1 || chars > 500)
+        return sendError(res, 400, "Post must be 1-500 characters");
+
+    std::lock_guard<std::mutex> lock(dbMutex);
+    auto user = currentUser(req);
+    if (!user) return sendError(res, 401, "Not logged in");
+
+    Stmt existing("SELECT user_id FROM posts WHERE id = ?");
+    existing.bind(1, id);
+    if (!existing.step()) return sendError(res, 404, "Post not found");
+    if (existing.colInt(0) != user->id)
+        return sendError(res, 403, "You can only edit your own posts");
+
+    Stmt update("UPDATE posts SET content = ? WHERE id = ?");
+    update.bind(1, content)
+          .bind(2, id)
+          .step();
+
+    std::string sql = std::string(POST_SELECT) + "WHERE p.id = ?";
+    Stmt updated(sql.c_str());
+    updated.bind(1, id);
+    if (!updated.step())
+        return sendError(res, 500, "Could not retrieve the updated post");
+    sendJson(res, 200, postJson(updated));
+}
+
+json commentJson(Stmt& st) {
+    return {
+        {"id", st.colInt(0)},
+        {"post_id", st.colInt(1)},
+        {"author", {
+            {"id", st.colInt(2)},
+            {"username", st.colText(3)},
+            {"display_name", st.colText(4)},
+            {"avatar_url", st.colNull(5) ? json(nullptr) : json(st.colText(5))}
+        }},
+        {"content", st.colText(6)},
+        {"created_at", st.colText(7)}
+    };
+}
+
+void handleListComments(const httplib::Request& req, httplib::Response& res) {
+    long long postId = std::stoll(req.matches[1]);
+    std::lock_guard<std::mutex> lock(dbMutex);
+
+    Stmt post("SELECT id FROM posts WHERE id = ?");
+    post.bind(1, postId);
+    if (!post.step()) return sendError(res, 404, "Post not found");
+
+    Stmt st(
+        "SELECT c.id, c.post_id, u.id, u.username, u.display_name, "
+        "u.avatar_url, c.content, "
+        "DATE_FORMAT(c.created_at, '%Y-%m-%dT%H:%i:%sZ') "
+        "FROM comments c JOIN users u ON u.id = c.author_id "
+        "WHERE c.post_id = ? ORDER BY c.id ASC"
+    );
+    st.bind(1, postId);
+
+    json comments = json::array();
+    while (st.step()) comments.push_back(commentJson(st));
+    sendJson(res, 200, {{"comments", comments}});
+}
+
+void handleCreateComment(const httplib::Request& req, httplib::Response& res) {
+    long long postId = std::stoll(req.matches[1]);
+    std::lock_guard<std::mutex> lock(dbMutex);
+
+    auto user = currentUser(req);
+    if (!user) return sendError(res, 401, "Not logged in");
+
+    Stmt post("SELECT id FROM posts WHERE id = ?");
+    post.bind(1, postId);
+    if (!post.step()) return sendError(res, 404, "Post not found");
+
+    json body = json::parse(req.body, nullptr, false);
+    if (body.is_discarded() ||
+        !body.is_object() ||
+        !body.contains("content") ||
+        !body["content"].is_string())
+        return sendError(res, 400, "Comment must be 1-500 characters");
+
+    std::string content = body["content"].get<std::string>();
+    auto first = content.find_first_not_of(" \t\r\n");
+    auto last = content.find_last_not_of(" \t\r\n");
+    content = first == std::string::npos
+        ? ""
+        : content.substr(first, last - first + 1);
+
+    size_t chars = 0;
+    for (unsigned char c : content) {
+        if ((c & 0xC0) != 0x80) ++chars;
+    }
+    if (chars < 1 || chars > 500)
+        return sendError(res, 400, "Comment must be 1-500 characters");
+
+    Stmt ins(
+        "INSERT INTO comments (post_id, author_id, content) "
+        "VALUES (?, ?, ?)"
+    );
+    ins.bind(1, postId)
+       .bind(2, user->id)
+       .bind(3, content)
+       .step();
+
+    Stmt created(
+        "SELECT c.id, c.post_id, u.id, u.username, u.display_name, "
+        "u.avatar_url, c.content, "
+        "DATE_FORMAT(c.created_at, '%Y-%m-%dT%H:%i:%sZ') "
+        "FROM comments c JOIN users u ON u.id = c.author_id "
+        "WHERE c.id = ?"
+    );
+    created.bind(1, static_cast<long long>(ins.lastInsertId()));
+    if (!created.step())
+        return sendError(res, 500, "Could not retrieve the new comment");
+    sendJson(res, 201, commentJson(created));
+}
+
+void handleDeleteComment(const httplib::Request& req, httplib::Response& res) {
+    long long id = std::stoll(req.matches[1]);
+    std::lock_guard<std::mutex> lock(dbMutex);
+
+    auto user = currentUser(req);
+    if (!user) return sendError(res, 401, "Not logged in");
+
+    Stmt existing("SELECT author_id FROM comments WHERE id = ?");
+    existing.bind(1, id);
+    if (!existing.step()) return sendError(res, 404, "Comment not found");
+    if (existing.colInt(0) != user->id)
+        return sendError(res, 403, "You can only delete your own comments");
+
+    Stmt del("DELETE FROM comments WHERE id = ?");
+    del.bind(1, id).step();
+    res.status = 204;
 }
 
 void handleListConfessions(const httplib::Request& req, httplib::Response& res) {
@@ -871,7 +1227,11 @@ int main() {
     svr.Post("/api/profile/avatar", handleUploadAvatar);
     svr.Get("/api/posts", handleListPosts);
     svr.Post("/api/posts", handleCreatePost);
+    svr.Put(R"(/api/posts/(\d+))", handleUpdatePost);
     svr.Delete(R"(/api/posts/(\d+))", handleDeletePost);
+    svr.Get(R"(/api/posts/(\d+)/comments)", handleListComments);
+    svr.Post(R"(/api/posts/(\d+)/comments)", handleCreateComment);
+    svr.Delete(R"(/api/comments/(\d+))", handleDeleteComment);
     svr.Get("/api/confessions", handleListConfessions);
     svr.Post("/api/confessions", handleCreateConfession);
 

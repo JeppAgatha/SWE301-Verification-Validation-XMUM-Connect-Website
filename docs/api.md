@@ -202,8 +202,10 @@ Request: `multipart/form-data`
 | `image` | File | Yes | Avatar image |
 
 **Validation rules:**
-- Only JPEG, PNG and GIF images are accepted.
-- Maximum file size is 5 MB.
+- JPEG, PNG, WebP and GIF images are accepted.
+- The uploaded bytes must decode as the format declared by the part's `Content-Type`.
+- Animated GIF uploads are accepted when decodable.
+- Maximum file size is 2,097,152 bytes (2 MiB).
 - User must be authenticated.
 
 | Check | Status | `error` |
@@ -211,8 +213,10 @@ Request: `multipart/form-data`
 | Request is not multipart/form-data | 400 | `Expected multipart/form-data` |
 | Image field is missing | 400 | `Avatar image is required` |
 | Image filename or content is empty | 400 | `Avatar image is empty` |
-| Unsupported image type | 400 | `Avatar must be JPEG, PNG or GIF` |
-| Image exceeds 5 MB | 413 | `Avatar must be 5 MB or smaller` |
+| Unsupported image type | 400 | `Avatar must be JPEG, PNG, WebP or GIF` |
+| Image content is empty | 400 | `Avatar image is empty` |
+| Image content is corrupt or does not match its declared type | 400 | `Avatar content is not a valid JPEG, PNG, WebP or GIF` |
+| Image exceeds 2,097,152 bytes | 413 | `Avatar must be 2 MB or smaller` |
 | User is not authenticated | 401 | `Not logged in` |
 
 200: returns the updated `User` object, including the new `avatar_url`.
@@ -244,8 +248,8 @@ Creates a post. Body is **`multipart/form-data`**:
 
 | Field     | Required | Notes                                                        |
 |-----------|----------|--------------------------------------------------------------|
-| `content` | yes      | Trimmed (spaces, tabs, newlines). Then 1–1000 characters (Unicode code points). |
-| `image`   | no       | JPEG, PNG or GIF, max 5 MB. The type is taken from the part's `Content-Type`. A file part with an empty filename is ignored. |
+| `content` | yes      | Trimmed (spaces, tabs, newlines). Then 1–500 characters (Unicode code points). |
+| `image`   | no       | Decodable JPEG, PNG, WebP or GIF matching the part's `Content-Type`, max 2,097,152 bytes (2 MiB). Animated GIFs are accepted when decodable. A file part with an empty filename is ignored. |
 
 201: the new `Post`.
 
@@ -253,16 +257,41 @@ The server checks in this order, **before** it checks the token:
 
 | Check | Status | `error` |
 |---|---|---|
-| Whole request larger than 5 MB + 64 KB | 413 | `Request failed` |
+| Whole request larger than 2 MB + 64 KB | 413 | `Request failed` |
 | Not `multipart/form-data` | 400 | `Expected multipart/form-data` |
-| `content` empty or over 1000 characters | 400 | `Post must be 1-1000 characters` |
-| Image type not JPEG/PNG/GIF | 400 | `Image must be JPEG, PNG or GIF` |
-| Image over 5 MB | 413 | `Image must be 5 MB or smaller` |
+| `content` empty or over 500 characters | 400 | `Post must be 1-500 characters` |
+| Image type not JPEG/PNG/WebP/GIF | 400 | `Image must be JPEG, PNG, WebP or GIF` |
+| Image over 2,097,152 bytes | 400 | `Image must be 2 MB or smaller` |
+| Image content is empty | 400 | `Image content is empty` |
+| Image content is corrupt or does not match its declared type | 400 | `Image content is not a valid JPEG, PNG, WebP or GIF` |
 | Not logged in | 401 | `Not logged in` |
 
 So a logged-out user who sends an empty post gets 400, not 401.
 
 Uploaded images are saved to `public/uploads/` and served at `/uploads/<file>`.
+
+### `PUT /api/posts/:id` 🔒
+Updates the text or caption of one of the authenticated user's posts. The
+post's ID, author, and existing image are preserved.
+
+Request body (`application/json`):
+```json
+{ "content": "Updated post text or photo caption" }
+```
+
+`content` is required, trimmed of spaces, tabs, and newlines at its ends, and
+must contain 1–500 Unicode code points.
+
+200: the updated `Post` object (same shape as `GET /api/posts`).
+
+| Check | Status | `error` |
+|---|---|---|
+| Invalid JSON or non-object body | 400 | `Invalid JSON` |
+| Missing or non-string `content` | 400 | `Post content is required` |
+| `content` empty or over 500 characters | 400 | `Post must be 1-500 characters` |
+| Not logged in | 401 | `Not logged in` |
+| Post does not exist | 404 | `Post not found` |
+| Post belongs to another user | 403 | `You can only edit your own posts` |
 
 ### `DELETE /api/posts/:id` 🔒
 Deletes a post. Only its author may delete it. `:id` must be digits; anything else is an unknown route (404 `Not found`).
@@ -271,6 +300,32 @@ Deletes a post. Only its author may delete it. `:id` must be digits; anything el
 - 401 `Not logged in`.
 - 404 `Post not found`.
 - 403 `You can only delete your own posts`.
+
+### `GET /api/posts/:id/comments`
+Lists comments on a post in creation order. Public.
+
+200: `{ "comments": [ Comment, ... ] }`. A `Comment` contains `id`, `post_id`,
+`author` (`id`, `username`, `display_name`, `avatar_url`), `content`, and
+`created_at`.
+
+- 404 `Post not found`.
+
+### `POST /api/posts/:id/comments` 🔒
+Creates a comment. Request body (`application/json`): `{ "content": "..." }`.
+Content is trimmed and must contain 1–500 Unicode code points.
+
+- 201: the new `Comment`.
+- 400 `Comment must be 1-500 characters`.
+- 401 `Not logged in`.
+- 404 `Post not found`.
+
+### `DELETE /api/comments/:id` 🔒
+Deletes a comment. Only its author may delete it. `:id` must be digits.
+
+- 204 on success (no response body).
+- 401 `Not logged in`.
+- 403 `You can only delete your own comments`.
+- 404 `Comment not found`.
 
 ---
 
@@ -316,7 +371,7 @@ endpoint designs are documented in the PROPOSED section below.
 | Anonymous posts | No "anonymous" flag on regular posts |
 | Confessions | Implemented: see `GET /api/confessions` and `POST /api/confessions` above |
 | Likes | See PROPOSED below |
-| Comments | List and add: see PROPOSED below. Delete a comment: not proposed yet |
+| Comments | Create, list, and delete: see the implemented comment endpoints below |
 | Follow | See PROPOSED below |
 | Personalised feed | See PROPOSED below (`?feed=following`) |
 | Suggestions | See PROPOSED below |
@@ -330,8 +385,8 @@ implemented in `server/main.cpp`.
 The backend already supports user avatars, bio and hobbies. These implemented
 profile features are documented in the main API sections above.
 
-The remaining proposals cover additional User/Post fields, likes, comments,
-following, personalised feeds and suggestions.
+The remaining proposals cover additional User/Post fields, likes, following,
+personalised feeds and suggestions.
 
 Errors use the same `{ "error": "..." }` format. 🔒 = needs the Bearer token.
 
@@ -405,27 +460,6 @@ list is unchanged (all posts). Needs a `follows (follower_id, followee_id)` tabl
 Like / unlike. Both are idempotent (liking twice is fine).
 200: `{ "liked": true, "like_count": 4 }`. 401 not logged in. 404 `Post not found`.
 
-### PROPOSED: `GET /api/posts/:id/comments`
-Public. Oldest first. 200: `{ "comments": [ Comment, ... ] }`. 404 `Post not found`.
-```json
-{
-  "id": 7,
-  "post_id": 12,
-  "author": {
-    "id": 2,
-    "username": "bob",
-    "display_name": "Bob Lim",
-    "avatar_url": null
-  },
-  "content": "Count me in!",
-  "created_at": "2026-12-06T09:00:00Z"
-}
-```
-
-### PROPOSED: `POST /api/posts/:id/comments` 🔒
-Body `{ "content": "..." }`, trimmed, 1–500 characters.
-201: the new Comment. 400 `Comment must be 1-500 characters`. 401. 404 `Post not found`.
-
 ### PROPOSED: `POST /api/users/:id/follow` 🔒 and `DELETE /api/users/:id/follow` 🔒
 Follow / unfollow. Idempotent. 200: `{ "following": true }`.
 400 `You cannot follow yourself`. 401. 404 `User not found`.
@@ -491,9 +525,6 @@ Public. That user's normal posts (never confessions), newest first, same paging
 and Post shape as `GET /api/posts`. 200: `{ "posts": [ Post, ... ] }`. 404 `User not found`.
 Until this exists, the profile page says posts can't be listed on profiles yet.
 
-### PROPOSED: images and post length
-- Accept `image/webp` in `POST /api/posts` (today: JPEG, PNG, GIF → WebP gets 400).
-- The frontend now limits posts to **500** characters and post images to **2 MB**
-  (JPEG, PNG or WebP). Profile pictures follow the server exactly (JPEG, PNG or GIF, 5 MB). The server's 1000 / 5 MB limits still apply and are
-  looser, so nothing breaks; lowering them on the server would make the rule
-  hold for every client (ask backend).
+### Image upload formats
+Post photos and profile avatars accept decodable JPEG, PNG, WebP and GIF images,
+up to 2,097,152 bytes per uploaded image.

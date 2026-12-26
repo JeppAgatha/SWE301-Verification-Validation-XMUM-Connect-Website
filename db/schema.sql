@@ -12,23 +12,50 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_url VARCHAR(2048) NULL,
     bio VARCHAR(500) NULL,
     hobbies VARCHAR(500) NULL,
+    faculty VARCHAR(100) NULL,
+    major VARCHAR(100) NULL,
+    study_year TINYINT UNSIGNED NULL,
+    clubs JSON NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS posts (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
-    content VARCHAR(1000) NOT NULL,
+    content VARCHAR(500) NOT NULL,
     image_url VARCHAR(2048),
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     INDEX idx_posts_created_at (created_at DESC),
 
     CONSTRAINT chk_post_content
-        CHECK (CHAR_LENGTH(content) BETWEEN 1 AND 1000),
+        CHECK (CHAR_LENGTH(content) BETWEEN 1 AND 500),
 
     CONSTRAINT fk_posts_user
         FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS comments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    post_id INT NOT NULL,
+    author_id INT NOT NULL,
+    content VARCHAR(500) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    INDEX idx_comments_post_id_id (post_id, id),
+
+    CONSTRAINT chk_comment_content
+        CHECK (CHAR_LENGTH(content) BETWEEN 1 AND 500),
+
+    CONSTRAINT fk_comments_post
+        FOREIGN KEY (post_id)
+        REFERENCES posts(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_comments_author
+        FOREIGN KEY (author_id)
         REFERENCES users(id)
         ON DELETE CASCADE
 ) ENGINE=InnoDB;

@@ -15,7 +15,8 @@ public/uploads/*
 
 # Dependencies / tooling
 node_modules/
-third_party/
+third_party/*
+!third_party/stb_image.h
 .vscode/
 .idea/
 

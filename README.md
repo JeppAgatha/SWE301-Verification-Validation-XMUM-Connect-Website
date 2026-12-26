@@ -45,6 +45,8 @@ You need:
 - A C++ compiler supporting C++17
 - cpp-httplib v0.18.0
 - nlohmann/json v3.11.3
+- stb_image v2.34 (vendored at `third_party/stb_image.h` for upload validation)
+- libwebp (used to decode and validate WebP uploads)
 
 Choose the installation instructions for your operating system.
 
@@ -54,6 +56,7 @@ Choose the installation instructions for your operating system.
 brew install mysql
 brew services start mysql
 brew install mysql-connector-c++
+brew install webp
 ```
 
 **Linux (Ubuntu/Debian)**
@@ -62,7 +65,7 @@ Install MySQL Server and the required build tools:
 
 ```bash
 sudo apt update
-sudo apt install mysql-server build-essential cmake
+sudo apt install mysql-server build-essential cmake libwebp-dev
 ```
 
 Install the appropriate MySQL Connector/C++ development package using the official MySQL installation instructions.
@@ -71,8 +74,9 @@ Install the appropriate MySQL Connector/C++ development package using the offici
 
 1. Install MySQL Server using the MySQL Installer.
 2. Install MySQL Connector/C++ using the official Windows installer.
-3. Install the Visual C++ Redistributable required by your Connector/C++ version.
-4. Install Visual Studio with the C++ desktop development workload.
+3. Install a compatible libwebp development package and configure its include and library paths.
+4. Install the Visual C++ Redistributable required by your Connector/C++ version.
+5. Install Visual Studio with the C++ desktop development workload.
 
 Official downloads and installation instructions:
 
@@ -224,9 +228,12 @@ Run it from the project root:
 ```bash
 g++ -std=c++17 -O2 \
 -I./third_party \
+-I"$(brew --prefix webp)/include" \
 -I"$(brew --prefix mysql-connector-c++)/include" \
 server/main.cpp \
 -o server/xmum-connect \
+-L"$(brew --prefix webp)/lib" \
+-lwebp \
 -L"$(brew --prefix mysql-connector-c++)/lib" \
 -lmysqlcppconnx \
 -lpthread \
@@ -237,10 +244,23 @@ server/main.cpp \
 
 The macOS build command uses Homebrew paths and cannot be used directly on Linux or Windows.
 
-- **Linux:** Use a compatible C++17 compiler and configure the MySQL Connector/C++ include and library paths according to your installation. Link against the MySQL Connector/C++ X DevAPI library (`mysqlcppconnx`) and the required system libraries.
-- **Windows:** Use a compatible Visual Studio C++ toolchain. Configure the Connector/C++ include directory, library directory and `mysqlcppconnx.lib` in the project settings. Ensure the required Connector/C++ runtime DLLs are available when running the application.
+- **Linux:** Use a compatible C++17 compiler, configure the MySQL Connector/C++ and libwebp include/library paths, and link against `mysqlcppconnx`, `webp`, and the required system libraries.
+- **Windows:** Use a compatible Visual Studio C++ toolchain. Configure the Connector/C++ and libwebp include and library directories, and link `mysqlcppconnx.lib` and libwebp in the project settings. Ensure the required runtime DLLs are available when running the application.
 
 The Linux and Windows build configurations have not yet been verified for this project.
+
+### Run the image decoder tests
+
+On macOS with Homebrew, build and run the in-memory decoder tests with:
+
+```bash
+g++ -std=c++17 -I./third_party \
+-I"$(brew --prefix webp)/include" \
+tests/backend/test_image_validation.cpp \
+-o /tmp/xmum-image-validation-test \
+-L"$(brew --prefix webp)/lib" -lwebp
+/tmp/xmum-image-validation-test
+```
 
 ### 6. Run the backend
 

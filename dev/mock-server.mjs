@@ -383,6 +383,18 @@ async function handleApi(req, res, url) {
     return send(res, 201, commentOut(c));
   }
 
+  const commentDel = /^DELETE \/api\/comments\/(\d+)$/.exec(route);
+  if (commentDel) {
+    const user = currentUser(req);
+    if (!user) return fail(res, 401, 'Not logged in');
+    const index = comments.findIndex((c) => c.id === Number(commentDel[1]));
+    if (index === -1) return fail(res, 404, 'Comment not found');
+    if (comments[index].author_id !== user.id)
+      return fail(res, 403, 'You can only delete your own comments');
+    comments.splice(index, 1);
+    return send(res, 204);
+  }
+
   const fol = /^(POST|DELETE) \/api\/users\/(\d+)\/follow$/.exec(route);
   if (fol) {
     const user = currentUser(req);
