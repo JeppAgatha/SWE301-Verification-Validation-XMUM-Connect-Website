@@ -16,7 +16,7 @@ const field = {
 
 // Same rules as the server (docs/api.md). These are for quick feedback only;
 // the server checks everything again and its message wins.
-const USERNAME_RE = /^[A-Za-z0-9]{2,30}$/;
+const USERNAME_RE = /^[A-Za-z0-9]{3,30}$/;  // FE-1 / HB-01 fixed: minimum 3, same as the server (was {2,30})
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 // Campus email = student ID + @xmu.edu.my, e.g. SWE2409151@xmu.edu.my:
 // 3 letters, then 7 digits, any letter case. Same rule as the server.
