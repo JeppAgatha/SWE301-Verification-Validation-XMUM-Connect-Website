@@ -133,7 +133,7 @@ export const createConfession = (content) => api('POST', '/api/confessions', { c
 // each; '' clears one. -> the updated User (with email, avatar_url, bio, hobbies)
 export const updateProfile = ({ bio, hobbies }) => api('PUT', '/api/profile', { bio, hobbies });
 
-// Real. JPEG, PNG or GIF up to 5 MB, sent as the multipart field "image".
+// Real. JPEG, PNG, WebP or GIF up to 2 MB (XC-10), sent as the multipart field "image".
 // -> the updated User, including the new avatar_url
 export function uploadAvatar(file) {
   const form = new FormData();

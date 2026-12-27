@@ -19,8 +19,8 @@ import {
 
 const PAGE_SIZE = 20;
 // Same limits as the server (docs/api.md, PUT /api/profile and POST /api/profile/avatar).
-const MAX_AVATAR = 5 * 1024 * 1024;
-const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/gif'];
+const MAX_AVATAR = 2 * 1024 * 1024;                                    // XC-10: 2 MB, same as the server
+const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']; // XC-10: WebP added
 const LIMITS = { bio: 500, hobbies: 500 };
 
 const $ = (id) => document.getElementById(id);
@@ -317,9 +317,9 @@ avatarInput.addEventListener('change', async () => {
   const file = avatarInput.files[0];
   if (!file) return;
   // XC-08: empty or corrupt files are caught here too (the old picture stays).
-  const problem = !AVATAR_TYPES.includes(file.type) ? 'Picture must be JPEG, PNG or GIF.'
+  const problem = !AVATAR_TYPES.includes(file.type) ? 'Picture must be JPEG, PNG, WebP or GIF.'
     : file.size === 0 ? 'Picture is empty.'
-    : file.size > MAX_AVATAR ? 'Picture must be 5 MB or smaller.'
+    : file.size > MAX_AVATAR ? 'Picture must be 2 MB or smaller.'
     : !(await canDecodeImage(file)) ? 'Picture is corrupt or can\'t be opened.' : '';
   if (problem) {
     avatarInput.value = '';

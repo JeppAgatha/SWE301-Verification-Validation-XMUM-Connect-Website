@@ -12,7 +12,7 @@ const PAGE_SIZE = 20;
 const MAX_CHARS = 500;
 const NEAR_LIMIT = 450;                       // counter turns red from here (styling only)
 const MAX_IMAGE = 2 * 1024 * 1024;            // XC-04 / HB-02 fixed: 2 MB = 2,097,152 bytes (was 2 * 1000 * 1000)
-const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']; // AT-FR03-025: GIF added, same as the server
 const POLL_MS = 45_000;
 
 const $ = (id) => document.getElementById(id);
@@ -212,7 +212,7 @@ function showPreview(file) {
 
 // Usability check only; the server validates again.
 function imageProblem(file) {
-  if (!IMAGE_TYPES.includes(file.type)) return 'Image must be JPEG, PNG or WebP.';
+  if (!IMAGE_TYPES.includes(file.type)) return 'Image must be JPEG, PNG, WebP or GIF.';
   if (file.size === 0) return 'Image is empty.';                       // XC-08
   if (file.size > MAX_IMAGE) return 'Image must be 2 MB or smaller.';
   return '';
