@@ -12,7 +12,7 @@ import {
   updateStoredUser, isMissingRoute,
 } from './api.js';
 import { renderNav } from './nav.js';
-import { avatar, refreshTimes, studentInfo, intakeLabel } from './ui.js';
+import { avatar, refreshTimes, studentInfo, intakeLabel, canDecodeImage } from './ui.js';
 import {
   el, renderPost, followButton, onFollowChange, handleAuthError, profileUrl,
 } from './posts.js';
@@ -316,8 +316,11 @@ avatarInput.addEventListener('change', async () => {
   avatarError.hidden = true;
   const file = avatarInput.files[0];
   if (!file) return;
+  // XC-08: empty or corrupt files are caught here too (the old picture stays).
   const problem = !AVATAR_TYPES.includes(file.type) ? 'Picture must be JPEG, PNG or GIF.'
-    : file.size > MAX_AVATAR ? 'Picture must be 5 MB or smaller.' : '';
+    : file.size === 0 ? 'Picture is empty.'
+    : file.size > MAX_AVATAR ? 'Picture must be 5 MB or smaller.'
+    : !(await canDecodeImage(file)) ? 'Picture is corrupt or can\'t be opened.' : '';
   if (problem) {
     avatarInput.value = '';
     avatarError.textContent = problem;

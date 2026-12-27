@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 const PORT = Number(process.env.PORT) || 8080;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const UPLOADS = path.join(ROOT, 'uploads');
-const MAX_IMAGE = 5 * 1024 * 1024;
+const MAX_IMAGE = 5 * 1024 * 1024;        // overall request cap (as the server)
+const MAX_POST_IMAGE = 2 * 1024 * 1024;   // XC-04: post photos max 2 MB, same as server/main.cpp
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
@@ -236,6 +237,16 @@ function parseMultipart(buf, contentType) {
   return fields;
 }
 
+// XC-08: same magic-byte check as server/main.cpp imageBytesMatch (WebP added: the mock accepts it for posts).
+function imageBytesMatch(data, type) {
+  const starts = (sig, at = 0) => data.length >= at + sig.length && data.subarray(at, at + sig.length).equals(Buffer.from(sig));
+  if (type === 'image/jpeg') return starts([0xFF, 0xD8, 0xFF]);
+  if (type === 'image/png') return starts([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+  if (type === 'image/gif') return starts('GIF87a') || starts('GIF89a');
+  if (type === 'image/webp') return starts('RIFF') && starts('WEBP', 8);
+  return false;
+}
+
 // Same as server/main.cpp handleUploadAvatar.
 const AVATAR_TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif' };
 const MAX_AVATAR = 5 * 1024 * 1024;
@@ -321,7 +332,9 @@ async function handleApi(req, res, url) {
     if (img) {
       ext = IMAGE_EXT[img.type];
       if (!ext) return fail(res, 400, 'Image must be JPEG, PNG, GIF or WebP');
-      if (img.data.length > MAX_IMAGE) return fail(res, 413, 'Image must be 5 MB or smaller');
+      if (!img.data.length) return fail(res, 400, 'Image is empty');                                  // XC-08
+      if (img.data.length > MAX_POST_IMAGE) return fail(res, 413, 'Image must be 2 MB or smaller');   // XC-04 (was 5 MB)
+      if (!imageBytesMatch(img.data, img.type)) return fail(res, 400, 'Image is corrupt or not a real JPEG, PNG or GIF'); // XC-08
     }
 
     const user = currentUser(req);
@@ -446,6 +459,7 @@ async function handleApi(req, res, url) {
     const ext = AVATAR_TYPES[img.type];
     if (!ext) return fail(res, 400, 'Avatar must be JPEG, PNG or GIF');
     if (img.data.length > MAX_AVATAR) return fail(res, 413, 'Avatar must be 5 MB or smaller');
+    if (!imageBytesMatch(img.data, img.type)) return fail(res, 400, 'Avatar is corrupt or not a real JPEG, PNG or GIF'); // XC-08
     const user = currentUser(req);
     if (!user) return fail(res, 401, 'Not logged in');
     const name = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;

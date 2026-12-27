@@ -2,7 +2,7 @@
 // Every request goes through api.js; user text is only ever set with textContent.
 import { getUser, listPosts, createPost, listSuggestions } from './api.js';
 import { renderNav } from './nav.js';
-import { avatar, refreshTimes, toast } from './ui.js';
+import { avatar, refreshTimes, toast, canDecodeImage } from './ui.js';
 import {
   el, requireLogin, handleAuthError, reduceMotion, renderPost as renderCard,
   paintLike, setCount, followButton, authorLine, profileLink,
@@ -11,7 +11,7 @@ import {
 const PAGE_SIZE = 20;
 const MAX_CHARS = 500;
 const NEAR_LIMIT = 450;                       // counter turns red from here (styling only)
-const MAX_IMAGE = 2 * 1000 * 1000;            // 2 MB, checked here before upload
+const MAX_IMAGE = 2 * 1024 * 1024;            // XC-04 / HB-02 fixed: 2 MB = 2,097,152 bytes (was 2 * 1000 * 1000)
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const POLL_MS = 45_000;
 
@@ -213,17 +213,21 @@ function showPreview(file) {
 // Usability check only; the server validates again.
 function imageProblem(file) {
   if (!IMAGE_TYPES.includes(file.type)) return 'Image must be JPEG, PNG or WebP.';
+  if (file.size === 0) return 'Image is empty.';                       // XC-08
   if (file.size > MAX_IMAGE) return 'Image must be 2 MB or smaller.';
   return '';
 }
 
 contentEl.addEventListener('input', updateComposer);
 
-imageEl.addEventListener('change', () => {
+imageEl.addEventListener('change', async () => {
   postError.hidden = true;
   const file = imageEl.files[0];
   if (!file) { clearImage(); return; }
-  const problem = imageProblem(file);
+  // XC-08: after the quick checks, make sure the file really opens as an image.
+  const problem = imageProblem(file)
+    || (await canDecodeImage(file) ? '' : 'Image is corrupt or can\'t be opened.');
+  if (imageEl.files[0] !== file) return;        // a newer file was picked meanwhile
   if (problem) { clearImage(); showPostError(problem); return; }
   showPreview(file);
 });

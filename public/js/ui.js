@@ -161,3 +161,15 @@ export function intakeLabel({ intake_year, intake_month }) {
   if (!intake_year) return '';
   return intake_month ? `${MONTHS[intake_month - 1]} ${intake_year}` : String(intake_year);
 }
+
+// XC-08: try to decode the chosen file as an image before upload, so a corrupt or
+// renamed file is caught in the browser. Usability only: the server checks the bytes too.
+export function canDecodeImage(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img.naturalWidth > 0); };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(false); };
+    img.src = url;
+  });
+}
